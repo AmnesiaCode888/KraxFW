@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krax · Знак и агент</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#0c0d13;--blue:#233df0;--paper:#fff;--line:#dfe1ea;--dim:#606674;--wash:#f3f5fa;color-scheme:light}
+.dark{--ink:#f4f7fb;--paper:#05070a;--blue:#809fff;--line:#283040;--dim:#a6b0c2;--wash:#10141b;color-scheme:dark}
+body{margin:0 auto;background:var(--paper);color:var(--ink);font:15px/1.45 'Segoe UI',sans-serif;max-width:1512px;padding:0 4vw 44px}
+button,a{font:inherit;background:none;border:none;color:inherit;cursor:pointer;text-decoration:none}
+button:focus-visible,a:focus-visible{outline:3px solid #6093ff;outline-offset:3px}
+button{padding:0}
+header,nav,.row,.split,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:82px;border-bottom:1px solid var(--line);margin-bottom:34px}
+header strong{font:700 29px/1 Arial;letter-spacing:-1.6px}
+header small{font-size:14px;color:var(--dim);margin-left:14px;letter-spacing:0;font-weight:400}
+nav{gap:4px;padding:4px;border-radius:12px;background:var(--wash)}
+nav button,.small{border-radius:9px;padding:7px 14px;font-size:14px;font-weight:550}
+button[aria-pressed=true]{color:white;background:#233df0}
+main{display:grid;grid-template-columns: minmax(0,1.08fr) minmax(0,1fr);gap:5vw}
+aside{position:sticky;top:24px;align-self:start}
+h1{font:700 clamp(38px,4.2vw,66px)/1 Arial;letter-spacing:-.06em;margin:12px 0}
+h1 span{color:var(--blue)}
+p{color:var(--dim);max-width:490px;margin:12px 0 24px;font-size:16px;min-height:47px}
+.mono,code,.num{font:13px/1.4 Consolas,monospace;letter-spacing:.045em}
+.mono{color:var(--dim)}
+.num{color:var(--blue)}
+#frame{border:1px solid var(--line);background:var(--wash);padding:17px;border-radius:24px;display:grid;place-items:center;min-height:200px}
+canvas{width:100%;image-rendering:pixelated;display:block;border-radius:9px;outline:1px solid var(--line);cursor:pointer}
+.native canvas{width:240px;max-width:100%;border-radius:0}
+.small{background:var(--wash);padding:8px 13px}
+.row{margin:14px 0;justify-content:flex-start;gap:6px}
+.row .small:last-child{margin-left:auto}
+#out{margin-top:22px;border-top:1px solid var(--line);padding-top:18px;display:flex;gap:23px}
+#out a,footer a{color:var(--blue);font-weight:600;font-size:14px}
+#out a:hover,footer a:hover{text-decoration:underline}
+section .split{margin:0 0 19px}
+#choices{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{border:1px solid var(--line);border-radius:17px;padding:12px 15px 14px;text-align:left;overflow:hidden}
+.tile:hover{background:var(--wash)}
+.tile.chosen{box-shadow:inset 0 0 0 1px var(--blue);border-color:var(--blue)}
+.tile b{font:600 16px Arial;letter-spacing:-.03em}
+.pair{display:flex;justify-content:space-evenly;align-items:center;margin:10px 0 5px}
+.pair img{width:41%;max-width:103px;height:auto}
+.tile .split{margin:0;justify-content:flex-start;gap:10px}
+.tile i{display:block;width:8px;height:8px;border-radius:8px;margin-left:auto}
+.chosen i{background:var(--blue)}
+footer{margin-top:30px;border-top:1px solid var(--line);padding-top:18px;color:var(--dim);font-size:14px}
+@media(max-width:940px){main{grid-template-columns:1fr 1fr;gap:24px}#choices{grid-template-columns:1fr}#out{gap:12px;flex-wrap:wrap}section .split{flex-wrap:wrap}p{font-size:15px}.small{padding:7px 10px}}
+@media(max-width:700px){body{padding:0 16px 34px}main{display:block}aside{position:static}header{height:66px;margin-bottom:20px}header small{display:none}#choices{grid-template-columns:1fr 1fr;gap:8px}.tile{padding:10px}.tile b{font-size:14px}section{margin-top:25px}section .split{margin-bottom:10px}#frame{padding:10px;border-radius:18px}#out{margin-top:12px;padding-top:12px}.small{font-size:13px}p{margin:8px 0 14px;min-height:auto}footer{flex-wrap:wrap}nav button{padding:7px 10px}}
+body.sheet{width:1320px;max-width:none;padding:42px 54px 32px;font-family:Arial;background:var(--paper)}
+.sheet header{height:auto;margin:0;padding:0 0 32px;border-color:var(--ink);align-items:flex-end}
+.sheet header strong{font-size:66px;letter-spacing:-4px}
+.sheet header span{font-size:26px;letter-spacing:-1px}
+.sheet header span em{font-style:normal;color:var(--blue)}
+.sheet article{display:grid;grid-template-columns:1fr 1fr}
+.sheet .entry{display:grid;grid-template-columns:145px 1fr 1fr;gap:15px;padding:24px 28px 24px 0;align-items:center;border-bottom:1px solid var(--line)}
+.sheet .entry:nth-child(even){padding-left:42px;border-left:1px solid var(--line);padding-right:0}
+.sheet .entry img{width:157px;height:157px;justify-self:center}
+.sheet .entry div{display:grid;gap:5px}
+.sheet .entry b{font:600 29px Arial;letter-spacing:-1.2px}
+.sheet .entry .num{font-size:18px}
+.sheet .entry small{font-size:16px;color:var(--dim)}
+.sheet footer{border:0;margin:20px 0 0;padding:0;font-size:17px}
+</style>
+<body>
+<header><strong>Krax<small>Знак и агент</small></strong><nav id="theme"><button>Светлая</button><button>Тёмная</button></nav></header>
+<main>
+<aside>
+<div class="mono" id="counter"></div>
+<h1 id="title"></h1>
+<p id="note"></p>
+<div id="frame"><canvas aria-label="Пример меню Cardputer. Нажмите на строку для смены направления взгляда" width="240" height="135"></canvas></div>
+<div class="row"><button class="small" id="prev" aria-label="Предыдущий вариант">←</button><button class="small" id="next" aria-label="Следующий вариант">→</button><button class="small" id="look">Взгляд ↓</button><button class="small" id="size">Масштаб 1:1</button></div>
+<div id="out"></div>
+</aside>
+<section>
+<div class="split"><nav id="mode"><button>Пара</button><button>Знак</button><button>Агент</button></nav><span class="mono">01 — 10</span></div>
+<div id="choices"></div>
+</section>
+</main>
+<footer><span>← → варианты &nbsp; · &nbsp; ↑ ↓ взгляд &nbsp; · &nbsp; T тема</span><a href="?sheet=1" target="_blank">Все пары на одном листе ↗</a></footer>
+<script>
+'use strict';
+// Each symbol and companion uses a 100-unit square. Mini marks are hand-hinted for 16 × 12.
+const path=(d,attrs='')=>'<path d="'+d+'" '+attrs+'/>';
+const pair=s=>s+'<g transform="translate(100 0) scale(-1 1)">'+s+'</g>';
+const dot=(x,y,r)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'"/>';
+const box=(x,y,w,h,r=0)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'"/>';
+const shine=(x,y,w,h=w)=>'<g transform="translate('+x+' '+y+') scale('+w+' '+h+')">'+path('M0 -1Q.1 -.11 1 0Q.1 .11 0 1Q-.1 .11 -1 0Q-.1 -.11 0 -1Z')+'</g>';
+const eyes=(x,y,w=6,h=12,r=3)=>pair(box(x-w/2,y-h/2,w,h,r));
+const line=(d,w)=>path(d,'fill="none" stroke="currentColor" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round"');
+const halo=(x,y,w,h,b,a=0)=>'<ellipse cx="'+x+'" cy="'+y+'" rx="'+w+'" ry="'+h+'" stroke="currentColor" stroke-width="'+b+'" fill="none" transform="rotate('+a+' '+x+' '+y+')"/>';
+const designs=[
+{
+ id:'thorn',name:'Thorn',ru:'Шип',note:'Два шипа образуют букву H. У кота тот же изгиб повторяется на кончиках ушей.',
+ mark:pair(path('M2 9Q30 19 40 41L50 42V56L39 57Q28 68 23 92Q16 74 22 58L6 64L24 45Q20 26 2 9Z M29 10Q27 26 46 35Q39 23 29 10Z')),
+ pet:pair(path('M21 51Q12 40 14 25L5 29Q15 16 15 6Q22 24 50 30L41 40Z'))+box(11,30,78,56,24)+pair(box(22,72,17,21,8)),
+ face:eyes(36,54,6,12)+box(46,68,8,3,1.5),
+ mini:[0x8001,0xc183,0xe3c7,0x77ee,0x3ffc,0x1ff8,0x3ffc,0x7c3e,0x9819,0x1818,0x300c,0x2004]
+},
+{
+ id:'orbit',name:'Orbit',ru:'Орбита',note:'Наклонное кольцо проходит сквозь зрачок. В меню один большой глаз следит за выбором.',
+ mark:halo(50,50,45,13,7,-32)+dot(50,50,30)+dot(74,13,5),
+ cut:dot(50,50,11),
+ pet:halo(50,54,49,12,5,-29)+dot(50,54,34)+dot(74,11,5),
+ face:dot(50,54,18)+'<g fill="currentColor">'+dot(55,53,10)+'</g>'+dot(58,49,3),
+ mini:[0x0008,0x0001,0x07c7,0x0ffe,0x1e7c,0x3c3c,0x3c3c,0x3e78,0x7ff0,0xe3e0,0x8000,0]
+},
+{
+ id:'trio',name:'Trio',ru:'Трио',note:'Три головы сведены к одному трезубцу. По бокам у агента выглядывают два маленьких спутника.',
+ mark:pair(path('M50 4L38 30L43 26V56Q28 51 24 32L31 36L5 10Q4 45 21 57L11 55Q19 67 41 71L50 96Z')),
+ pet:pair(path('M39 54Q31 34 8 30L11 41Q2 46 3 58Q3 72 24 76L36 86Z'))+box(26,22,48,66,23)+path('M32 36L50 8L68 36Z')+pair(box(29,77,14,16,7)),
+ face:eyes(41,49,5,11)+pair(dot(16,54,3)+dot(24,54,2.4))+box(47,62,6,3,1.5),
+ mini:[0x0180,0x83c1,0xc3c3,0xe187,0x6186,0x718e,0x3dbc,0x1ff8,0x07e0,0x03c0,0x0180,0x0180]
+},
+{
+ id:'moth',name:'Moth',ru:'Мотылёк',note:'Симметричный сигил с острыми крыльями. Маленький мотылёк сохраняет их форму даже в силуэте.',
+ mark:pair(path('M1 14Q23 19 43 41Q34 25 36 11L50 40V55Q20 55 12 41L24 43Q9 35 1 14Z M44 58Q21 55 9 74L28 66L19 91Q40 77 44 58Z'))+shine(50,54,9,42),
+ pet:pair(path('M41 47Q22 26 2 24Q4 50 21 56L10 57Q15 76 41 75Z M32 73L23 92L46 79Z')+line('M47 36Q43 21 31 16',3)+dot(30,15,4))+box(31,32,38,53,19),
+ face:eyes(42,54,5,10),detail:pair(path('M10 33L26 43L20 43Z')),
+ mini:[0,0x8421,0xc663,0xf3cf,0x7ffe,0x3ffc,0x07e0,0x1ff8,0x3bdc,0x718e,0x2184,0x0180]
+},
+{
+ id:'pulse',name:'Pulse',ru:'Импульс',note:'Один излом сигнала превращается в пару длинных ушей. Наклон задаёт характер даже в статике.',
+ mark:path('M2 56H16L38 13H56L47 50L65 23H83L75 56H98L92 68H57L63 47L41 84H23L32 48L22 68H2Z'),
+ pet:path('M17 56L37 12Q40 5 48 7Q56 9 52 21L44 46L67 14Q72 8 79 12Q86 16 79 28L64 54Z')+box(12,40,72,47,21)+box(15,76,19,15,7)+box(56,76,19,15,7),
+ face:path('M34 56H41L37 68H30Z M56 56H63L59 68H52Z')+box(42,73,6,2,1),
+ mini:[0,0x0700,0x071c,0x0f3c,0x1f78,0x1b78,0x33d8,0x73df,0xe79f,0x0700,0x0600,0]
+},
+{
+ id:'nova',name:'Nova',ru:'Искра',note:'Вытянутая четырёхлучевая звезда и её маленькая копия. У духа искра остаётся на лбу.',
+ mark:shine(46,52,44,46)+shine(78,22,17,18),
+ cut:path('M46 35L51 52L46 69L41 52Z'),
+ pet:path('M61 6Q54 22 70 34C104 58 79 90 53 89Q41 89 33 85L15 91L21 76C8 49 25 36 38 29Q54 21 61 6Z')+shine(81,19,10,12),
+ face:eyes(38,62,6,9),detail:shine(50,42,8,11),
+ mini:[0x0108,0x011c,0x0308,0x0380,0x07c0,0x1ff0,0xfffe,0x1ff0,0x07c0,0x0380,0x0100,0x0100]
+},
+{
+ id:'byte',name:'Byte',ru:'Байт',note:'Буква H из крупных пикселей. Краб с квадратными клешнями и глазами хорошо читается без сглаживания.',
+ mark:path('M10 10H30V20H40V40H60V20H70V10H90V40H80V60H90V90H70V80H60V60H40V80H30V90H10V60H20V40H10Z'),
+ pet:path('M15 40H25V30H35V20H25V10H35V20H45V30H55V20H65V10H75V20H65V30H75V40H85V65H75V75H65V85H75V95H55V75H45V95H25V85H35V75H25V65H15Z')+pair(path('M0 39H6V48H10V39H16V58H0Z')),
+ face:eyes(36,52,8,12,0)+box(46,61,8,4),
+ mini:[0xc003,0xe007,0xf00f,0x700e,0x7ffe,0x3ffc,0x3ffc,0x7ffe,0x700e,0xf00f,0xe007,0xc003]
+},
+{
+ id:'veil',name:'Veil',ru:'Скат',note:'Ромб с разрезом и длинным остриём. У ската та же линия складывается в маску с прищуром.',
+ mark:pair(path('M50 6L34 27L41 37Q22 29 1 32L29 53L21 52L42 68L50 95V54L22 38L50 46Z')),
+ pet:path('M50 94Q48 74 31 71Q14 68 2 43Q19 43 29 30Q44 11 50 9Q56 11 71 30Q81 43 98 43Q86 68 69 71Q52 74 50 94Z'),
+ face:pair(path('M22 42L44 50L43 56Q30 56 22 42Z')),detail:path('M50 25L54 33L50 40L46 33Z'),
+ mini:[0x0180,0x03c0,0x0660,0x8181,0xf00f,0x7ffe,0x3ffc,0x0ff0,0x07e0,0x03c0,0x0180,0x0180]
+},
+{
+ id:'coil',name:'Coil',ru:'Виток',note:'Закрученный хвост образует букву S. У змейки этот виток служит опорой для головы.',
+ mark:path('M91 34C89 12 60 4 38 12C14 21 5 41 16 58C24 71 45 70 54 62Q30 63 31 45C32 29 57 21 69 31L55 43Q82 51 91 34Z M9 66C11 88 40 96 62 88C86 79 95 59 84 42C76 29 55 30 46 38Q70 37 69 55C68 71 43 79 31 69L45 57Q18 49 9 66Z'),
+ pet:path('M37 43C65 66 1 54 9 78C14 94 62 96 81 82Q95 72 88 53Q82 71 61 66Q74 58 69 44Z')+path('M16 33Q17 9 51 9Q82 9 82 35Q82 54 51 54Q13 54 16 33Z'),
+ face:eyes(34,31,6,10),detail:path('M44 69C18 70 21 85 56 82Q77 80 81 70Q73 79 46 77Q30 76 44 69Z')+path('M44 41H48V48L53 54L46 51L39 54L44 48Z'),
+ mini:[0x07e0,0x1ff8,0x381c,0x701e,0x63fc,0x6780,0x01e6,0x3fc6,0x780e,0x381c,0x1ff8,0x07e0]
+},
+{
+ id:'echo',name:'Echo',ru:'Эхо',note:'Две мягкие скобки и точка между ними. У агента скобки становятся наушниками, а точка — индикатором.',
+ mark:pair(path('M41 12C0 12 0 88 41 88V68C25 68 25 32 41 32Z'))+dot(50,50,10),
+ pet:halo(50,49,32,34,6)+box(20,29,60,55,23)+pair(box(5,42,11,30,5)+box(27,75,15,16,7))+dot(50,6,5),
+ face:eyes(38,54,6,12)+dot(50,66,2.5),
+ mini:[0x1c38,0x381c,0x700e,0x6006,0x6186,0x63c6,0x63c6,0x6186,0x6006,0x700e,0x381c,0x1c38]
+}
+];
+
+function art(i,kind,ink='#233DF0',eye='#FFFFFF',dy=0){
+ const d=designs[i],mini=kind==='mini',size=mini?'16 12':'100 100';
+ let body;
+ if(mini){
+   let pixels='';
+   d.mini.forEach((v,y)=>{for(let x=0;x<16;x++)if(v&(32768>>x))pixels+='M'+x+' '+y+'h1v1h-1Z'});
+   body=path(pixels);
+ }else if(kind==='mark'){
+   const key='mask-'+d.id;
+   body=d.cut?'<defs><mask id="'+key+'"><rect width="100" height="100" fill="white"/><g fill="black">'+d.cut+'</g></mask></defs><g mask="url(#'+key+')">'+d.mark+'</g>':d.mark;
+ }else body=d.pet+'<g fill="'+eye+'">'+(d.detail||'')+'<g transform="translate(0 '+dy+')">'+d.face+'</g></g>';
+ return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+size+'" color="'+ink+'" fill="'+ink+'"'+(mini?' width="16" height="12" shape-rendering="crispEdges"':' width="256" height="256"')+'><title>Krax / '+d.name+' / '+kind+'</title>'+body+'</svg>';
+}
+if(typeof module!=='undefined')module.exports={designs,art};
+
+const fonts={"Micro":{"0":[6,7,6,0,-7,"07ED402D36C06A00D17900C26A00D12D36C007ED40"],"1":[5,7,6,0,-7,"0FF8000880008800088000880008800EFFE"],"2":[5,7,6,0,-7,"1AED45728B0005B001C301C501C5006FFFD"],"3":[5,7,6,0,-7,"08ED52826C0005B04FE50004D5614D1AED5"],"4":[6,7,6,0,-7,"003F5000AB50049A500B2A50680A509FFFF4000A50"],"5":[5,7,6,0,-7,"1FFF81C0001C0001FFD50005D0005D6FFD5"],"6":[6,7,6,0,-7,"04DFC01E70005C00006BDE805D23E22D23E207EE70"],"7":[5,7,6,0,-7,"5FFFE00069000B4002D00088000C3004C00"],"8":[6,7,6,0,-7,"09EE604D24D02C24C009FF605C23D16C13E11BEE70"],"9":[6,7,6,0,-7,"0AED306B15C06B15F01BFBE20002E0001AA00FFB20"]," ":[0,0,3,0,0,""],"!":[2,7,4,1,-7,"B5B5B5A5A400B5"],"\"":[4,2,4,0,-7,"3A853A85"],"#":[7,7,8,0,-7,"000B0B0002A3A00DFFFFD00A3A306FFFFF601B2B000585800"],"$":[5,8,6,0,-7,"007100AFFA4C8102DB5002ABB0073D5FFE700710"],"%":[9,7,9,0,-7,"2DD20670087781B0008778850002DD5A8E90000A2C2C000580C2C000B108E90"],"&":[7,7,7,0,-7,"05ED3000A7370008A00002B7A0867807BC15D32CB009EE7B7"],"'":[2,2,2,0,-7,"3A3A"],"(":[3,8,4,0,-8,"0490B21C04B04B01C00B2049"],")":[3,8,4,0,-8,"2B00A406903B04B0690A42B0"],"*":[5,4,5,0,-7,"839921AD601AD6083992"],"+":[7,5,8,0,-5,"000A300000A3001FFFFFA000A300000A300"],",":[2,2,3,0,-1,"0E49"],"-":[3,1,3,0,-3,"9FD"],".":[2,1,3,0,-1,"1E"],"/":[3,7,3,0,-7,"00C0490940C0490950C00"],":":[1,5,3,1,-5,"E000E"],";":[2,6,3,0,-5,"0E0000000E49"],"<":[7,5,8,0,-5,"00004A8028CA501FB2000028CA5000004A8"],"=":[7,3,8,0,-4,"1FFFFFA00000001FFFFFA"],">":[7,5,8,0,-5,"1C72000027CB6000005E9027CB601C72000"],"?":[5,7,5,0,-7,"7FFA0002D2007A002C0005A000000005A00"],"@":[9,8,9,0,-6,"007DFE91009B4139B03B0BEA7947659197667659198B33B1BEAD7009B415900007DFB200"],"A":[7,7,6,0,-7,"00AC00001DD30006A88000B64D002E10D407FFFF90C6003D0"],"B":[6,7,6,0,-7,"3FFEA03C02D43C02D33FFFB03C01A73C01A83FFFC2"],"C":[6,7,6,0,-7,"04CED51E61497A00008800007A00001E614904CED5"],"D":[7,7,7,0,-7,"3FFEB403C028D13C000B53C000A73C000B53C028D13FFEC40"],"E":[6,7,6,0,-7,"3FFFF13C00003C00003FFFE03C00003C00003FFFF3"],"F":[5,7,5,0,-7,"3FFFB3C0003C0003FFF73C0003C0003C000"],"G":[7,7,7,0,-7,"04CED702E613A27A000008802FF57A000B52E612C504CED80"],"H":[6,7,7,0,-7,"3C000E3C000E3C000E3FFFFE3C000E3C000E3C000E"],"I":[2,7,3,0,-7,"3C3C3C3C3C3C3C"],"J":[3,9,3,-1,-7,"03C03C03C03C03C03C03C07A8D4"],"K":[7,7,6,0,-7,"3C01C703C1C7003DC70003ED10003C7C1003C08B003C009A0"],"L":[5,7,5,0,-7,"3C0003C0003C0003C0003C0003C0003FFFF"],"M":[7,7,8,0,-7,"3F700AE3DB00CE3CB158E3C77A3E3C2BC0E3C0C90E3C0000E"],"N":[6,7,7,0,-7,"3F600D3DC00D3CA60D3C2C0D3C0A6D3C03CD3C00AD"],"O":[7,7,7,0,-7,"04CED502E615E27A0009888000797A000982E615E204CED50"],"P":[6,7,5,0,-7,"3FFE803C03E13C03E13FFE803C00003C00003C0000"],"Q":[7,8,7,0,-7,"04CED502E615E27A0009888000797A000982E615E204CFF400000A90"],"R":[6,7,6,0,-7,"3FFE803C03E13C03E13FFF703C06C03C00B63C004C"],"S":[6,7,6,0,-7,"0AED506C23905B000007AA500001D26723E31AEE90"],"T":[7,7,6,-1,-7,"1FFFFF9000B400000B400000B400000B400000B400000B400"],"U":[6,7,7,0,-7,"4B002D4B002D4B002D4B002D4C003C1E419906DEB2"],"V":[7,7,6,0,-7,"C4001D079007902D00C400B52D0006A880001DC30000AC000"],"W":[9,7,9,0,-7,"A604F20787907C60B53C0A590D10D1C0B3C00B6A0B79007D709D6004F405F20"],"X":[6,7,6,0,-7,"3C00980984C001DD30009C0003CB600C42D179007A"],"Y":[6,7,6,0,-7,"B500C43D179008AD1000D60000B40000B40000B400"],"Z":[6,7,6,0,-7,"9FFFFA0001C3000A5000780004B0002C10009FFFFC"],"[":[3,8,4,0,-7,"4FB4A04A04A04A04A04A04FB"],"\\":[3,7,3,0,-7,"C009504900C009404900C"],"]":[3,8,4,0,-7,"3FC02C02C02C02C02C02C3FC"],"^":[6,2,8,1,-7,"06CB208903B3"],"_":[6,1,5,-1,1,"2FFFFA"],"`":[3,2,5,0,-7,"1C1049"],"a":[5,5,6,0,-5,"2FFC3000692CFFB7A17B3DEAB"],"b":[6,8,6,0,-8,"4A00004A00004A00004BCE704E33D24B00B44E33D24BCE70"],"c":[5,5,5,0,-5,"09EF76C200870006C20009EF7"],"d":[5,8,6,0,-8,"0000D0000D0000D0AEAD6B16E8700D6B16E0AEAD"],"e":[6,5,6,0,-5,"09EE605B23D08FFFF16A200009EFE0"],"f":[4,8,3,0,-8,"08F60D100C00DFF30D000D000D000D00"],"g":[5,7,6,0,-5,"0BEAD6B16E8700D6B16E0BEAC0007B0EFD3"],"h":[5,8,6,0,-8,"4A0004A0004A0004BCE74E33D4A00D4A00D4A00D"],"i":[2,7,3,0,-7,"3B003B3B3B3B3B"],"j":[3,9,3,-1,-7,"03B00003B03B03B03B03B05A3E5"],"k":[6,8,5,0,-8,"4A00004A00004A00004A09904BA7004EC0004A7A004A07B0"],"l":[2,8,3,0,-8,"3B3B3B3B3B3B3B3B"],"m":[8,5,9,0,-5,"4CCE6BE84D34E42D4A00D00D4A00D00D4A00D00D"],"n":[5,5,6,0,-5,"4BCE74E33D4A00D4A00D4A00D"],"o":[5,5,6,0,-5,"0AED46B25D8700D6B25D0AED5"],"p":[6,7,6,0,-5,"4BCE704E33D24B00B44E33D24BCE704A00004A0000"],"q":[5,7,6,0,-5,"0AEAD6B16E8700D6B16E0AEAD0000D0000D"],"r":[4,5,4,0,-5,"4BCB4E304B004A004A00"],"s":[5,5,5,0,-5,"3DFF0890002BC80001C49FFB1"],"t":[4,6,4,0,-6,"4B00CFF64B004B003B000CF6"],"u":[5,5,6,0,-5,"5A00D5A00D5A00D3C16E0AEAD"],"v":[6,5,5,0,-5,"9601D04B07900C2C30089C0002F700"],"w":[7,5,7,0,-5,"960E50D5A4B94A1C85B860CC1BC208C07D0"],"x":[5,5,5,0,-5,"5C07A08AC102F600A7C27A06B"],"y":[6,7,5,0,-5,"9601D03B07800B3C2006BA0000E40003C0005F6000"],"z":[5,5,5,0,-5,"9FFF60039002900191009FFF6"],"{":[4,8,6,1,-7,"04EA09700B50ED101C500960088004EA"],"|":[1,9,3,1,-7,"CCCCCCCCC"],"}":[4,8,6,1,-7,"DD100B40097004FA09800A500B40DC10"],"~":[7,3,8,0,-5,"000000009EB4381727ED4"],"°":[4,3,5,0,-7,"0BE52B4A0BE5"],"·":[2,1,3,0,-4,"1E"],"×":[6,5,8,1,-5,"8601B21B6B6002E9001B6B608601B2"],"–":[5,1,5,0,-3,"9FFF2"],"•":[3,3,5,1,-5,"5E9AFE5E9"],"…":[7,1,9,1,-1,"E00E00E"],"←":[8,5,8,0,-5,"058000002D3000009FFFFFF12D30000005800000"],"↑":[5,7,8,1,-7,"01D700BED505A4400A3000A3000A3000A30"],"→":[8,5,8,0,-5,"00001B00000009908FFFFFF20000099000001B00"],"↓":[5,7,8,1,-7,"00A3000A3000A3000A3005A440BED501D70"]},"Title":{"0":[8,8,8,0,-8,"03BFE9000DE37F805FB01FE07FA00FF17FA00FF15FB01FE00DE37F8003CFE910"],"1":[6,8,8,1,-8,"CFFF2000EF2000EF2000EF2000EF2000EF2000EF20BFFFFE"],"2":[7,8,8,0,-8,"2FFFE900001BF700009FA0004FF4002EF6001DF7000BF90002FFFFFB"],"3":[7,8,8,0,-8,"05CFEA10A31BF80001BF600EFFB00002BF900006FB4822BF808DFD80"],"4":[8,8,8,0,-8,"000AFF00007FFF0003E8EF001DC0EF007F30EF008FFFFFF30000EF000000EF00"],"5":[7,8,8,0,-8,"0DFFFF50DD00000DD00000DFFEA10001AFA00004FD0001AFA3FFFE91"],"6":[8,8,8,0,-8,"008DFF9009F810001FD000004FEDEC305FF44FD02FE00EF00BF34FC002BEEB20"],"7":[7,8,8,0,-8,"5FFFFFC0000AFA0002FF30008FB0000DF40005FC0000BF60003FD000"],"8":[7,8,8,0,-8,"06DFEB31FE26FB1EE26FA05EFFC12ED25FB5FA00FE2FD25FC06CEEB2"],"9":[7,8,8,0,-8,"05CFE803FC19F67F905FC4FC19FE07DFCFE00004FB0002CF40EFFC50"]," ":[0,0,4,0,0,""],"!":[3,8,5,1,-8,"7F87F87F86F74F50007F87F8"],"\"":[4,3,6,1,-8,"E6ABE6ABE6AB"],"#":[9,8,9,0,-8,"0007C0C700009A0E40000B82F100AFFFFFF8005D0B8004FFFFFFD000D55E00003F19A000"],"$":[7,10,8,0,-8,"000A50005DFFF71EBA5002FFE9300CFFFF7006CEFD000A6EC2FFFEB3000A500000A500"],"%":[11,8,11,0,-8,"2CFC201D5009D1D908A0009D2D93E20002CFC2C7000000007C2CFC20002E39D1D9000A909D2D9005D102CFC2"],"&":[10,8,10,0,-8,"007DFF800002FD10000000EF7000000AFFF40FA04FC5FE6F805F908FFF201EE32EFC0004CEECCFA0"],"'":[2,3,3,1,-8,"E6E6E6"],"(":[5,10,5,0,-9,"00BD004F800AF300DE000FC000FC000DE000AF3004F8000BD0"],")":[5,10,5,0,-9,"0DB0007F4002FA000EE000CF100CF100EE002FA008F400DC00"],"*":[6,5,6,0,-8,"00960089B8B509FF6089B8B5009600"],"+":[8,7,9,1,-7,"001F4000001F4000001F4000DFFFFFF1001F4000001F4000001F4000"],",":[4,4,4,0,-2,"0DF10DF11FA05E20"],"-":[4,2,5,0,-4,"7FFF7FFF"],".":[3,2,4,1,-2,"DF1DF1"],"/":[4,9,4,0,-8,"006D00A900E405E009A00E504E109A00D600"],":":[3,6,4,1,-6,"CF3CF3000000CF3CF3"],";":[4,8,4,0,-6,"0CF30CF3000000000CF30CF30EC03F30"],"<":[8,6,9,1,-7,"000028C1027CFC80AFC83000AFC83000027CFC80000028C1"],"=":[8,3,9,1,-5,"DFFFFFF100000000DFFFFFF1"],">":[8,6,9,1,-7,"B93000006BFD83000027BFC10027BFC16BFD8300B9400000"],"?":[6,8,6,0,-8,"4FFEC30007FA002DF600CF8002FD0000000002FD0002FD00"],"@":[11,10,11,0,-8,"0018DFD910001DB4129D200AA1BEBC8B01E18C2CC1E14C0B808C0D34C0B808C0E21E18C2CC7B00AA1BEBEA2001DB303A6000019DFE9200"],"A":[9,8,9,0,-8,"003FFA000009FFF10000EF9F70005FB3FC000AF60DF301FFFFFF807F8001FD0CF4000CF5"],"B":[7,8,8,1,-8,"FFFFD80FF22EF3FF22EF3FFFFFA0FF21CF6FF208F9FF21CF7FFFFD90"],"C":[8,8,8,0,-8,"007DFED40AFA22763FE100007FC000007FC000003FE100000AFA2275007DFED4"],"D":[8,8,9,1,-8,"FFFEC810FF22AFB0FF200DF5FF200AF8FF200AF8FF200DF5FF22AFB0FFFED810"],"E":[6,8,8,1,-8,"FFFFFAFF2000FF2000FFFFF6FF2000FF2000FF2000FFFFFB"],"F":[6,8,8,1,-8,"FFFFFAFF2000FF2000FFFFF6FF2000FF2000FF2000FF2000"],"G":[9,8,9,0,-8,"007CFFDA00AFB315B03FE1000007FC0000007FC00FFF43FE100CF40AFB21CF4007DFEDB2"],"H":[8,8,9,1,-8,"FF200DF4FF200DF4FF200DF4FFFFFFF4FF200DF4FF200DF4FF200DF4FF200DF4"],"I":[3,8,4,1,-8,"FF2FF2FF2FF2FF2FF2FF2FF2"],"J":[5,10,4,-1,-8,"00FF200FF200FF200FF200FF200FF200FF200FF106FD0AEB30"],"K":[8,8,9,1,-8,"FF207FD2FF28FD20FF9FD200FFFD2000FFFF6000FF6FF600FF25FF60FF205FF6"],"L":[6,8,7,1,-8,"FF2000FF2000FF2000FF2000FF2000FF2000FF2000FFFFFB"],"M":[9,8,11,1,-8,"FFD001EFEFFF606FFEFFCC0DCFEFF6F9F5FEFF0DFD1FEFF07F61FEFF00001FEFF00001FE"],"N":[8,8,9,1,-8,"FF900CF4FFF20CF4FFEA0CF4FF8F3CF4FF1EBCF4FF07FEF4FF01DFF4FF006FF4"],"O":[9,8,9,0,-8,"018DFEB300BF915EE24FE0009F97FC0006FC7FB0006FC4FE0009F90BF915EE2018DFEB30"],"P":[7,8,8,1,-8,"FFFFD80FF21CF6FF209F9FF21CF6FFFFD80FF20000FF20000FF20000"],"Q":[9,10,9,0,-8,"018DFEA300BF915EE24FE0009F97FC0006FC7FB0006FC4FE0009F90BF815EE2018DFFD3000000CE30000003FC0"],"R":[8,8,8,1,-8,"FFFFD600FF23FF20FF20DF40FF23FE10FFFFE400FF26FD10FF20BF80FF204FE1"],"S":[8,8,8,0,-8,"04CEFD801ED226803FD100001EFFC81003AEFFD000004FF13B413FD02BEFEC40"],"T":[8,8,8,0,-8,"EFFFFFF7005FC000005FC000005FC000005FC000005FC000005FC000005FC000"],"U":[7,8,9,1,-8,"FF203FEFF203FEFF203FEFF203FEFF203FEEF203FDAF819F91AEFD91"],"V":[9,8,9,0,-8,"CF5000CF57FA003FD01FF108F800AF70DF3005FC4FC0000EFBF700009FFF100003FFB000"],"W":[12,8,12,0,-8,"9F701FF305FB5FB05FF709F72FE08ECA0CF40DF3CB9E1FE00AF7F76F6FB006FDF42FDF8002FFE00DFF5000DFC00AFF10"],"X":[9,8,8,0,-8,"6FC006FC00BF82EF3002EFCF700005FFC000007FFD10003EEBF9000CF71DF408FB004FD1"],"Y":[10,8,8,-1,-8,"0CF8008FC003FF33FE20007FCCF700000CFFC0000003FF30000001FF00000001FF00000001FF0000"],"Z":[8,8,8,0,-8,"6FFFFFF600009FF40006FF80003EFB0001DFE2000AFF40006FF700008FFFFFF8"],"[":[5,10,5,0,-9,"1FFF51FC001FC001FC001FC001FC001FC001FC001FC001FFF5"],"\\":[4,9,4,0,-8,"D6009A004E100E5009A005E000E400A9006D"],"]":[5,10,5,0,-9,"4FFF200CF200CF200CF200CF200CF200CF200CF200CF24FFF2"],"^":[8,3,9,1,-8,"009FB10008F9EB007D402CA0"],"_":[6,1,6,0,2,"FFFFF8"],"`":[4,2,6,0,-9,"2D7002D4"],"a":[7,6,7,0,-6,"0FFFE9000019F71AEFFF97FA17F97FA2CF91BFFFF9"],"b":[8,9,8,0,-9,"2FD000002FD000002FD000002FFFFD502FF53EE22FE00AF52FE00AF52FF53EE22FFFFD50"],"c":[6,6,7,0,-6,"04CEFC3EE3007F90007F90003EE30004CEFC"],"d":[7,9,8,0,-9,"00000FE00000FE00000FE06EFFFE3FD27FE7F901FE7F901FE3FD27FE07EFFFE"],"e":[7,6,7,0,-6,"04CEEA13FC15FA7FFFFFE7F900003FE300005CEFFA"],"f":[5,9,5,0,-9,"04DFD0BF400DF20CFFFB0DF200DF200DF200DF200DF20"],"g":[7,8,8,0,-6,"06EFFFE3FD27FE7F901FE7F901FE3FD27FE06EFFFE00005FC0CFFEB3"],"h":[7,9,8,0,-9,"2FD00002FD00002FD00002FFFFE52FF53FD2FD00FF2FD00FF2FD00FF2FD00FF"],"i":[3,9,4,0,-9,"2FD2FD0002FD2FD2FD2FD2FD2FD"],"j":[4,11,4,-1,-9,"02FD02FD000002FD02FD02FD02FD02FD02FD04FB6FD4"],"k":[8,9,7,0,-9,"2FD000002FD000002FD000002FD07FB12FD7FB102FFFB0002FEEE3002FD4FE302FD05FE3"],"l":[3,9,4,0,-9,"2FD2FD2FD2FD2FD2FD2FD2FD2FD"],"m":[11,6,11,0,-6,"2FFFFECEFC22FF47FF38F82FD04FC06F92FD04FB06FA2FD04FB06FA2FD04FB06FA"],"n":[7,6,8,0,-6,"2FFFFE52FF53FD2FD00FF2FD00FF2FD00FF2FD00FF"],"o":[8,6,8,0,-6,"05CEEA103FD26FB07F800FF07F800FF03FD26FB005CEEA10"],"p":[8,8,8,0,-6,"2FFFFD502FF53EE22FE00AF52FE00AF52FF53EE22FFFFD502FD000002FD00000"],"q":[7,8,8,0,-6,"06EFFFE3FD27FE7F901FE7F901FE3FD27FE06EFFFE00000FE00000FE"],"r":[6,6,5,0,-6,"2FFFF72FF6002FE0002FD0002FD0002FD000"],"s":[6,6,7,0,-6,"1AEFFA6F92006FFFD609EFFE0003EE6FFFD5"],"t":[5,8,5,0,-8,"0EF100EF10DFFFF0EF100EF100EF100DF2007EFD"],"u":[7,6,8,0,-6,"3FC00FE3FC00FE3FC00FE3FC01FE1FE27FE07EFFFE"],"v":[7,6,7,0,-6,"AF502FD4FA08F70DE1DF107F9FA002FFF4000AFD00"],"w":[10,6,10,0,-6,"8F60DF14FA4FA2FF58F60ED6EC8BF20BFBB9CED007FF75FFA003FF41FF60"],"x":[7,6,7,0,-6,"6FA09F70AF9FB001DFE2002EFE300BF8FC08F908F9"],"y":[7,8,7,0,-6,"AF502FC4FA08F60CF2CE106F9FA000EFF40008FD00007F7000EFA000"],"z":[6,6,6,0,-6,"6FFFFD001CFC00BFD209FE306FE4008FFFFD"],"{":[6,10,8,1,-9,"007EF700EE2000ED0004FC00AFF50006FC0000FD0000ED0000DF20006EF7"],"|":[2,11,4,1,-8,"AAAAAAAAAAAAAAAAAAAAAA"],"}":[6,10,8,1,-9,"AFD50004FB0001FC0000EE20008FF700EF4001FD0001FC0005FB00AFD400"],"~":[8,3,9,1,-5,"000000005DE932A18328ED70"],"°":[5,4,6,0,-8,"06EC10D2970D29707EC1"],"·":[3,2,4,1,-5,"DF1DF1"],"×":[7,6,9,1,-7,"5B100972DC2AE401CFE3001CFE302DC2AE45B10097"],"–":[5,1,6,0,-4,"7FFFE"],"•":[5,4,7,1,-6,"0AEA06FFF65FFF60AEB0"],"…":[11,2,11,0,-2,"2FC08F80CF22FC08F80CF2"],"←":[9,5,9,0,-6,"01B3000001CC1000007FFFFFFFA1CC10000001B300000"],"↑":[6,8,9,2,-8,"06F8006EFF9065F68001F50001F50001F50001F50001F500"],"→":[9,5,9,0,-6,"000001B30000000AD26FFFFFFFA000000AD2000001B30"],"↓":[6,8,9,2,-8,"01F50001F50001F50001F50001F50065F6806EFE9006F800"]},"Mono":{"0":[5,7,5,0,-7,"08EC23D2996A03C79B5D6A03C3D29908EC2"],"1":[4,7,5,1,-7,"EF8008800880088008800880DFFD"],"2":[5,7,5,0,-7,"1AEC2572A900078002C102B301C4006FFFB"],"3":[5,7,5,0,-7,"09EC2481990019805FD10018A6618B2BED4"],"4":[5,7,5,0,-7,"004F300AD3058C30B1C3680C39FFFF000C3"],"5":[5,7,5,0,-7,"2FFF52C0002C0002FFC30018A0018A7FFC3"],"6":[5,7,5,0,-7,"06EF72E5006A0007BEE56C25C3C25C09ED5"],"7":[5,7,5,0,-7,"7FFFB00086000C1004A000A5001D0006A00"],"8":[5,7,5,0,-7,"0AED44C17A3C2790AFE35B16B7B16C1BFD5"],"9":[5,7,5,0,-7,"1BEC27B1897B17C1CFAC0005B002C80FEB1"]," ":[0,0,5,0,0,""],"!":[2,7,5,2,-7,"C4C4C4C3B200C4"],"\"":[3,2,5,1,-7,"95C95C"],"#":[6,7,5,0,-7,"00B1B001B5809FFFF7094B10FFFFE00B4900498600"],"$":[5,8,5,0,-7,"007100AFF83C8101DC5002ABA0074D4EEE600710"],"%":[6,7,5,0,-7,"8E9000B3C0108E96A103A600695EC10096A5004EC1"],"&":[6,7,5,0,-7,"08FD000D20000C20003DB000A48984B71BC03CEAC3"],"'":[2,2,5,2,-7,"B2B2"],"(":[3,8,5,1,-8,"03A0A40D02C02C00D00A403A"],")":[3,8,5,1,-8,"5900C10960790790960C2590"],"*":[5,4,5,0,-7,"3994806DA106DA139948"],"+":[6,5,5,0,-5,"00B20000B200AFFFF100B20000B200"],",":[3,3,5,1,-1,"0D60E33B0"],"-":[3,1,5,1,-3,"8FD"],".":[2,1,5,2,-1,"D5"],"/":[5,7,5,0,-7,"00079000C20069000C20069000C20069000"],":":[2,5,5,2,-5,"D5000000D5"],";":[3,7,5,1,-5,"0D50000000000D60E33B0"],"<":[6,4,5,0,-5,"0028B15BA5005BA5000028C1"],"=":[6,3,5,0,-4,"AFFFF1000000AFFFF1"],">":[6,4,5,0,-5,"8A5000038B90038B908A5000"],"?":[4,7,5,1,-7,"EFD4009903D30B500D0000000D10"],"@":[6,7,5,0,-6,"08EE707B32C1B1BEC3B3B2B4B2BEC46C400007DF70"],"A":[6,7,5,0,-7,"01E70005CB00097E100D3B503E08908FFFD0B601E3"],"B":[5,7,5,0,-7,"5FFD45A06B5A07B5FFE55A04D5A03E5FFE7"],"C":[5,7,5,0,-7,"05DFC1E5005B0007A0005B0001E50005DFC"],"D":[5,7,5,0,-7,"7FEA1792B87904C7903D7904C792B87FEA1"],"E":[5,7,5,0,-7,"3FFFC3C0003C0003FFFA3C0003C0003FFFD"],"F":[4,7,5,1,-7,"FFFEE000E000FFFAE000E000E000"],"G":[5,7,5,0,-7,"07EFA3D40089000970ED8900D3D32D07EE7"],"H":[5,7,5,0,-7,"7902D7902D7902D7FFFD7902D7902D7902D"],"I":[5,7,5,0,-7,"3FFF900C4000C4000C4000C4000C403FFF9"],"J":[5,7,5,0,-7,"07FF4000B4000B4000B4000B4001D39FFB0"],"K":[6,7,5,0,-7,"7905C1793D207AD3007ED400795C00790A807902E3"],"L":[5,7,5,0,-7,"2D0002D0002D0002D0002D0002D0002FFFF"],"M":[6,7,5,0,-7,"AB06F1AD1AD1A96AD1A5C8D1A4C4D1A400D1A400D1"],"N":[5,7,5,0,-7,"7E01D7E61D79B1D78B3D7869D780CD7809D"],"O":[5,7,5,0,-7,"09EC34D28A7902D8801E7902D4D28A09EC3"],"P":[5,7,5,0,-7,"3FFE73C04E3C04E3FFE73C0003C0003C000"],"Q":[5,8,5,0,-7,"09EC34D28A7902D8801E7902D4D28A09EE2000A5"],"R":[6,7,5,0,-7,"7FFD307909A07908A07FFC20792C507904C07900C4"],"S":[5,7,5,0,-7,"0AEC26B2575A00007BA30004B5716C1AED5"],"T":[6,7,5,0,-7,"DFFFF500C40000C40000C40000C40000C40000C400"],"U":[5,7,5,0,-7,"7903C7903C7903C7903C7903C5C27B0AED3"],"V":[6,7,5,0,-7,"A600D16903C02C07900C1A40096D0005BB0001E700"],"W":[6,7,5,0,-7,"D00097C100A4B3D5C296C8C07A7AC05E3BB02E0990"],"X":[6,7,5,0,-7,"6A02D10C4A6004CB0000E700089D102D1880A601D2"],"Y":[6,7,5,0,-7,"A701D22D0880088D1001E70000C40000C40000C400"],"Z":[6,7,5,0,-7,"5FFFF1000690001C1000950004A0000B10006FFFF3"],"[":[2,8,5,2,-8,"FED0D0D0D0D0D0FE"],"\\":[5,7,5,0,-7,"690000C2000690000C2000690000C200069"],"]":[3,8,5,1,-8,"9F70870870870870870879F7"],"^":[6,2,5,0,-7,"05CA005A1690"],"_":[6,1,5,0,1,"FFFFF8"],"`":[3,2,5,1,-8,"8700A2"],"a":[5,5,5,0,-5,"2FFC30006A2CFFB7A17B3DE9B"],"b":[5,8,5,0,-8,"4B0004B0004B0004CDE44E36C4B00D4E26C4CDE4"],"c":[5,5,5,0,-5,"06DFB0D4003C0000D40006DFB"],"d":[5,8,5,0,-8,"0005A0005A0005A0BEAA6B19A8805A6B19A0BEAA"],"e":[5,5,5,0,-5,"09ED45B24C8FFFE5B20009EFB"],"f":[5,8,5,0,-8,"006EB00C3000D003FFFB00D0000D0000D0000D00"],"g":[5,7,5,0,-5,"0BEAA6B19A8805A6B19A0BEBA000980EFC1"],"h":[5,8,5,0,-8,"3B0003B0003B0003CDE43E3793B04A3B04A3B04A"],"i":[5,8,5,0,-8,"00A4000000000000EF4000A4000A4000A405FFFD"],"j":[4,10,5,0,-8,"0078000000000CF8007800780078007800A74FD2"],"k":[5,8,5,1,-8,"D0000D0000D0000D0980D9800FC900D0C50D03D2"],"l":[5,8,5,0,-8,"6FD0000D0000D0000D0000D0000D0000D20008F9"],"m":[5,5,5,0,-5,"9CCCB97C5C95B2C95B2C95B2C"],"n":[5,5,5,0,-5,"3CDE43E3793B04A3B04A3B04A"],"o":[5,5,5,0,-5,"0AED35C27B7802C5C27B0AED3"],"p":[5,7,5,0,-5,"4CDD44E26B4B00D4E26C4CDD44B0004B000"],"q":[5,7,5,0,-5,"0AEAB5C19B7804B5C19B0AEAB0004B0004B"],"r":[5,5,5,1,-5,"7AEF27C200780007700077000"],"s":[5,5,5,0,-5,"0AFF60E10008CB3000992FFD3"],"t":[5,6,5,0,-6,"03B008FFF903B0003B0002D1000BF9"],"u":[5,5,5,0,-5,"3B04A3B04A3B04A2D29A0AEAA"],"v":[5,5,5,0,-5,"7802C2C0780B3B3069C001E70"],"w":[6,5,5,0,-5,"C00096B3C4B287B8C04D6BA00E2A70"],"x":[6,5,5,0,-5,"4B079007AC1001E7000A7C206A05B0"],"y":[6,7,5,0,-5,"7901D01C0780095B2003BB0000C60003D1004F8000"],"z":[5,5,5,0,-5,"0FFF90009200830074002FFFA"],"{":[5,8,5,0,-8,"006E800B5001C301FC0002E2000B3000A50006E8"],"|":[2,9,5,2,-8,"B2B2B2B2B2B2B2B2B2"],"}":[5,8,5,0,-8,"1FB0001D2000B50006F800B7000C3001D101FB00"],"~":[6,2,5,0,-4,"5EB381727EA0"],"°":[4,3,5,1,-7,"6EB0A4B26EB0"],"·":[2,1,5,2,-4,"D5"],"×":[5,4,5,0,-5,"3B06806CB106CB13B068"],"–":[6,1,5,0,-3,"FFFFF8"],"•":[3,3,5,1,-5,"5EAAFF5EA"],"…":[6,1,5,0,-1,"B8D6F2"],"←":[6,3,5,0,-4,"290000ADCCC2290000"],"↑":[4,5,5,1,-5,"1B507C910B200B200B20"],"→":[6,3,5,0,-4,"0005609CCCE2000670"],"↓":[4,5,5,1,-5,"09100B200B206B813D70"]}};
+function txt(str,x,y,c=white,role='Title',align='left'){
+ const font=fonts[role],glyphs=Array.from(str,ch=>font[ch]);
+ const width=glyphs.reduce((n,a)=>n+a[2],0);
+ if(align==='right')x-=width;
+ if(align==='center')x-=width>>1;
+ y+=role==='Hero'?8:4;
+ g.fillStyle=c;
+ for(const [w,h,advance,dx,dy,map] of glyphs){
+  for(let i=0;i<w*h;i++){
+   const a=parseInt(map[i],16);
+   if(a){g.globalAlpha=(a+(a>=8))/16;g.fillRect(x+dx+i%w,y+dy+Math.floor(i/w),1,1)}
+  }
+  x+=advance;
+ }
+ g.globalAlpha=1;
+}
+
+const white='#fff',$=s=>document.querySelector(s), num=i=>String(i+1).padStart(2,'0');
+const uri=s=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s);
+const image=(i,kind,ink)=>'<img alt="'+designs[i].name+'" src="'+uri(art(i,kind,ink))+'">';
+const params=new URLSearchParams(location.search);
+let dark=params.has('dark')||params.get('sheet')==='night',mark=0,pet=0,mode=0,selected=2,g,revision=0;
+const readIndex=s=>Math.min(9,Math.max(0,(parseInt(s)||1)-1));
+const ink=()=>dark?'#f4f7fb':'#0b0c12',blue=()=>dark?'#304dff':'#233df0';
+function sheet(){
+ document.body.className='sheet'+(dark?' dark':'');
+ document.body.innerHTML='<header><strong>Krax</strong><span>Знак &nbsp; + &nbsp; <em>Агент</em></span></header><article>'+designs.map((d,i)=>'<div class="entry"><div><span class="num">'+num(i)+'</span><b>'+d.name+'</b><small>'+d.ru+'</small></div>'+image(i,'mark',ink())+image(i,'pet',blue())+'</div>').join('')+'</article><footer><span>KraxFW &nbsp; / &nbsp; Cardputer-Adv</span><span class="mono">16 × 12 &nbsp; + &nbsp; 64 × 61 PX</span></footer>';
+}
+function rect(x,y,w,h,fill,r=0){g.fillStyle=fill;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function loadImg(svg){const a=new Image();a.src=uri(svg);return a.decode().then(()=>a)}
+async function draw(){
+ const rev=++revision, key=blue(),accent=dark?'#60a5fa':'#2240da',bg=dark?'#05070a':'#ffffff',text=ink(),soft=dark?'#99a7ba':'#425067';
+ const [tiny,agent]=await Promise.all([loadImg(art(mark,'mini',accent)),loadImg(art(pet,'pet',key,'#ffffff',(Math.min(selected,4)-2)*1.8))]);
+ if(rev!==revision)return;
+ const offset=selected===5?1:0;
+ rect(0,0,240,135,bg);
+ g.drawImage(tiny,6,2,16,12);txt('Krax',26,8,text);
+ txt('96',210,8,soft,'Micro','right');rect(217,5,14,7,soft,2);rect(218,6,12,5,bg,1);rect(219,7,10,3,dark?'#22c55e':'#077546',1);rect(231,7,2,3,soft);
+ g.drawImage(agent,23,37,64,61);
+ const names=['WiFi','BLE','Remote','System','Signals','Add-ons'];
+ for(let v=0;v<5;v++){
+   const i=v+offset,sel=selected===i,y=19+20*v;
+   if(sel){rect(106,y,124,19,key,7);txt('→',222,y+9,'#fff','Title','right')}
+   txt(String(i+1),114,y+9,sel?'#fff':soft,'Mono');
+   txt(names[i],130,y+9,sel?'#fff':text);
+   if(i===5&&!sel)txt('HW',222,y+9,soft,'Micro','right');
+ }
+ rect(234,21,2,95,dark?'#202b3d':'#c8d6f4',1);rect(234,21+offset*16,2,79,accent,1);
+ for(const [x,s,c] of [[8,'↑↓',accent],[24,'Scroll',soft],[66,'V',accent],[77,'UI',soft],[101,'Ent',accent],[121,'Open',soft]])txt(s,x,129,c,'Micro');
+}
+function select(i){
+ if(mode!==2)mark=i;
+ if(mode!==1)pet=i;
+ refresh();
+}
+function pickButtons(id,k,action){
+ [...document.querySelectorAll('#'+id+' button')].forEach((el,j)=>{
+   el.setAttribute('aria-pressed',j===k);
+   el.onclick=()=>action(j);
+ });
+}
+function refresh(){
+ document.body.classList.toggle('dark',dark);
+ $('footer a').href=dark?'?sheet=night':'?sheet=1';
+ pickButtons('theme',Number(dark),i=>{dark=!!i;refresh()});
+ pickButtons('mode',mode,i=>{mode=i;if(!mode)pet=mark;refresh()});
+ const a=designs[mark],b=designs[pet],same=mark===pet;
+ $('#counter').textContent='ЗНАК '+num(mark)+'   /   АГЕНТ '+num(pet);
+ $('#title').innerHTML=a.name+(same?'<span>.</span>':' <span>+ '+b.name+'</span>');
+ $('#note').textContent=same?a.note:'Знак «'+a.ru+'» и агент «'+b.ru+'». Выбирай их по отдельности или вернись к готовым парам.';
+ if(!$('#choices').children.length) designs.forEach((d,i)=>{
+   const el=document.createElement('button');el.className='tile';
+   el.onclick=()=>select(i);$('#choices').append(el);
+ });
+ [...$('#choices').children].forEach((el,i)=>{
+  const chosen=mode===2?i===pet:i===mark;
+  el.classList.toggle('chosen',chosen);
+  el.setAttribute('aria-label',num(i)+' '+designs[i].name);
+  el.setAttribute('aria-current',chosen?'true':'false');
+  el.innerHTML='<div class="split"><span class="num">'+num(i)+'</span><b>'+designs[i].name+'</b><i></i></div><div class="pair">'+image(mode===2?mark:i,'mark',ink())+image(mode===1?pet:i,'pet',blue())+'</div>';
+ });
+ $('#out').innerHTML=[[mark,'mark','Знак'],[mark,'mini','16 × 12'],[pet,'pet','Агент']].map(([i,k,label])=>'<a download="krax-'+designs[i].id+'-'+k+'.svg" href="'+uri(art(i,k, k==='mark'?ink():k==='mini'&&dark?'#60a5fa':blue()))+'">'+label+' ↓ SVG</a>').join('');
+ draw();
+}
+function move(step){select(((mode===2?pet:mark)+step+10)%10)}
+function look(step){selected=(selected+step+6)%6;draw()}
+if(params.has('sheet'))sheet();
+else{
+ g=$('canvas').getContext('2d');
+ mark=readIndex(params.get('mark')||7);pet=readIndex(params.get('pet')||params.get('mark')||7);mode=pet===mark?0:2;
+ $('#prev').onclick=()=>move(-1);$('#next').onclick=()=>move(1);$('#look').onclick=()=>look(1);
+ $('#size').onclick=()=>{$('#size').textContent=$('#frame').classList.toggle('native')?'Увеличить':'Масштаб 1:1'};
+ $('canvas').onclick=e=>{
+  const r=e.target.getBoundingClientRect(),x=(e.clientX-r.left)*240/r.width,y=(e.clientY-r.top)*135/r.height;
+  if(x<106)return look(1);
+  selected=Math.max(0,Math.min(4,Math.floor((y-19)/20)))+(selected===5?1:0);draw();
+ };
+ addEventListener('keydown',e=>{
+   if(e.altKey||e.ctrlKey||e.metaKey)return;
+   if(e.key==='ArrowRight')move(1);
+   else if(e.key==='ArrowLeft')move(-1);
+   else if(e.key==='ArrowDown')look(1);
+   else if(e.key==='ArrowUp')look(-1);
+   else if(e.code==='KeyT'){dark=!dark;refresh()}
+   else if(/^[0-9]$/.test(e.key))select((Number(e.key)+9)%10);
+   else return;
+   e.preventDefault();
+ });
+ refresh();
+}
+</script></body></html>

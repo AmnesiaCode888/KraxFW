@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krax · Знак и агент</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#0c0d13;--blue:#233df0;--paper:#fff;--line:#dfe1ea;--dim:#606674;--wash:#f3f5fa;color-scheme:light}
+.dark{--ink:#f4f7fb;--paper:#05070a;--blue:#809fff;--line:#283040;--dim:#a6b0c2;--wash:#10141b;color-scheme:dark}
+body{margin:0 auto;background:var(--paper);color:var(--ink);font:15px/1.45 'Segoe UI',sans-serif;max-width:1512px;padding:0 4vw 44px}
+button,a{font:inherit;background:none;border:none;color:inherit;cursor:pointer;text-decoration:none}
+button:focus-visible,a:focus-visible{outline:3px solid #6093ff;outline-offset:3px}
+button{padding:0}
+header,nav,.row,.split,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:82px;border-bottom:1px solid var(--line);margin-bottom:34px}
+header strong{font:700 29px/1 Arial;letter-spacing:-1.6px}
+header small{font-size:14px;color:var(--dim);margin-left:14px;letter-spacing:0;font-weight:400}
+nav{gap:4px;padding:4px;border-radius:12px;background:var(--wash)}
+nav button,.small{border-radius:9px;padding:7px 14px;font-size:14px;font-weight:550}
+button[aria-pressed=true]{color:white;background:#233df0}
+main{display:grid;grid-template-columns: minmax(0,1.08fr) minmax(0,1fr);gap:5vw}
+aside{position:sticky;top:24px;align-self:start}
+h1{font:700 clamp(38px,4.2vw,66px)/1 Arial;letter-spacing:-.06em;margin:12px 0}
+h1 span{color:var(--blue)}
+p{color:var(--dim);max-width:490px;margin:12px 0 24px;font-size:16px;min-height:47px}
+.mono,code,.num{font:13px/1.4 Consolas,monospace;letter-spacing:.045em}
+.mono{color:var(--dim)}
+.num{color:var(--blue)}
+#frame{border:1px solid var(--line);background:var(--wash);padding:17px;border-radius:24px;display:grid;place-items:center;min-height:200px}
+canvas{width:100%;image-rendering:pixelated;display:block;border-radius:9px;outline:1px solid var(--line);cursor:pointer}
+.native canvas{width:240px;max-width:100%;border-radius:0}
+.small{background:var(--wash);padding:8px 13px}
+.row{margin:14px 0;justify-content:flex-start;gap:6px}
+.row .small:last-child{margin-left:auto}
+#out{margin-top:22px;border-top:1px solid var(--line);padding-top:18px;display:flex;gap:23px}
+#out a,footer a{color:var(--blue);font-weight:600;font-size:14px}
+#out a:hover,footer a:hover{text-decoration:underline}
+section .split{margin:0 0 19px}
+#choices{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{border:1px solid var(--line);border-radius:17px;padding:12px 15px 14px;text-align:left;overflow:hidden}
+.tile:hover{background:var(--wash)}
+.tile.chosen{box-shadow:inset 0 0 0 1px var(--blue);border-color:var(--blue)}
+.tile b{font:600 16px Arial;letter-spacing:-.03em}
+.pair{display:flex;justify-content:space-evenly;align-items:center;margin:10px 0 5px}
+.pair img{width:41%;max-width:103px;height:auto}
+.tile .split{margin:0;justify-content:flex-start;gap:10px}
+.tile i{display:block;width:8px;height:8px;border-radius:8px;margin-left:auto}
+.chosen i{background:var(--blue)}
+footer{margin-top:30px;border-top:1px solid var(--line);padding-top:18px;color:var(--dim);font-size:14px}
+@media(max-width:940px){main{grid-template-columns:1fr 1fr;gap:24px}#choices{grid-template-columns:1fr}#out{gap:12px;flex-wrap:wrap}section .split{flex-wrap:wrap}p{font-size:15px}.small{padding:7px 10px}}
+@media(max-width:700px){body{padding:0 16px 34px}main{display:block}aside{position:static}header{height:66px;margin-bottom:20px}header small{display:none}#choices{grid-template-columns:1fr 1fr;gap:8px}.tile{padding:10px}.tile b{font-size:14px}section{margin-top:25px}section .split{margin-bottom:10px}#frame{padding:10px;border-radius:18px}#out{margin-top:12px;padding-top:12px}.small{font-size:13px}p{margin:8px 0 14px;min-height:auto}footer{flex-wrap:wrap}nav button{padding:7px 10px}}
+body.sheet{width:1320px;max-width:none;padding:42px 54px 32px;font-family:Arial;background:var(--paper)}
+.sheet header{height:auto;margin:0;padding:0 0 32px;border-color:var(--ink);align-items:flex-end}
+.sheet header strong{font-size:66px;letter-spacing:-4px}
+.sheet header span{font-size:26px;letter-spacing:-1px}
+.sheet header span em{font-style:normal;color:var(--blue)}
+.sheet article{display:grid;grid-template-columns:1fr 1fr}
+.sheet .entry{display:grid;grid-template-columns:145px 1fr 1fr;gap:15px;padding:24px 28px 24px 0;align-items:center;border-bottom:1px solid var(--line)}
+.sheet .entry:nth-child(even){padding-left:42px;border-left:1px solid var(--line);padding-right:0}
+.sheet .entry img{width:157px;height:157px;justify-self:center}
+.sheet .entry div{display:grid;gap:5px}
+.sheet .entry b{font:600 29px Arial;letter-spacing:-1.2px}
+.sheet .entry .num{font-size:18px}
+.sheet .entry small{font-size:16px;color:var(--dim)}
+.sheet footer{border:0;margin:20px 0 0;padding:0;font-size:17px}
+</style>
+<body>
+<header><strong>Krax<small>Знак и агент</small></strong><nav id="theme"><button>Светлая</button><button>Тёмная</button></nav></header>
+<main>
+<aside>
+<div class="mono" id="counter"></div>
+<h1 id="title"></h1>
+<p id="note"></p>
+<div id="frame"><canvas aria-label="Пример меню Cardputer. Нажмите на строку для смены направления взгляда" width="240" height="135"></canvas></div>
+<div class="row"><button class="small" id="prev" aria-label="Предыдущий вариант">←</button><button class="small" id="next" aria-label="Следующий вариант">→</button><button class="small" id="look">Взгляд ↓</button><button class="small" id="size">Масштаб 1:1</button></div>
+<div id="out"></div>
+</aside>
+<section>
+<div class="split"><nav id="mode"><button>Пара</button><button>Знак</button><button>Агент</button></nav><span class="mono">01 — 10</span></div>
+<div id="choices"></div>
+</section>
+</main>
+<footer><span>← → варианты &nbsp; · &nbsp; ↑ ↓ взгляд &nbsp; · &nbsp; T тема</span><a href="?sheet=1" target="_blank">Все пары на одном листе ↗</a></footer>
+<script>
+'use strict';
+/* DATA */
+const white='#fff',$=s=>document.querySelector(s), num=i=>String(i+1).padStart(2,'0');
+const uri=s=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s);
+const image=(i,kind,ink)=>'<img alt="'+designs[i].name+'" src="'+uri(art(i,kind,ink))+'">';
+const params=new URLSearchParams(location.search);
+let dark=params.has('dark')||params.get('sheet')==='night',mark=0,pet=0,mode=0,selected=2,g,revision=0;
+const readIndex=s=>Math.min(9,Math.max(0,(parseInt(s)||1)-1));
+const ink=()=>dark?'#f4f7fb':'#0b0c12',blue=()=>dark?'#304dff':'#233df0';
+function sheet(){
+ document.body.className='sheet'+(dark?' dark':'');
+ document.body.innerHTML='<header><strong>Krax</strong><span>Знак &nbsp; + &nbsp; <em>Агент</em></span></header><article>'+designs.map((d,i)=>'<div class="entry"><div><span class="num">'+num(i)+'</span><b>'+d.name+'</b><small>'+d.ru+'</small></div>'+image(i,'mark',ink())+image(i,'pet',blue())+'</div>').join('')+'</article><footer><span>KraxFW &nbsp; / &nbsp; Cardputer-Adv</span><span class="mono">16 × 12 &nbsp; + &nbsp; 64 × 61 PX</span></footer>';
+}
+function rect(x,y,w,h,fill,r=0){g.fillStyle=fill;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function loadImg(svg){const a=new Image();a.src=uri(svg);return a.decode().then(()=>a)}
+async function draw(){
+ const rev=++revision, key=blue(),accent=dark?'#60a5fa':'#2240da',bg=dark?'#05070a':'#ffffff',text=ink(),soft=dark?'#99a7ba':'#425067';
+ const [tiny,agent]=await Promise.all([loadImg(art(mark,'mini',accent)),loadImg(art(pet,'pet',key,'#ffffff',(Math.min(selected,4)-2)*1.8))]);
+ if(rev!==revision)return;
+ const offset=selected===5?1:0;
+ rect(0,0,240,135,bg);
+ g.drawImage(tiny,6,2,16,12);txt('Krax',26,8,text);
+ txt('96',210,8,soft,'Micro','right');rect(217,5,14,7,soft,2);rect(218,6,12,5,bg,1);rect(219,7,10,3,dark?'#22c55e':'#077546',1);rect(231,7,2,3,soft);
+ g.drawImage(agent,23,37,64,61);
+ const names=['WiFi','BLE','Remote','System','Signals','Add-ons'];
+ for(let v=0;v<5;v++){
+   const i=v+offset,sel=selected===i,y=19+20*v;
+   if(sel){rect(106,y,124,19,key,7);txt('→',222,y+9,'#fff','Title','right')}
+   txt(String(i+1),114,y+9,sel?'#fff':soft,'Mono');
+   txt(names[i],130,y+9,sel?'#fff':text);
+   if(i===5&&!sel)txt('HW',222,y+9,soft,'Micro','right');
+ }
+ rect(234,21,2,95,dark?'#202b3d':'#c8d6f4',1);rect(234,21+offset*16,2,79,accent,1);
+ for(const [x,s,c] of [[8,'↑↓',accent],[24,'Scroll',soft],[66,'V',accent],[77,'UI',soft],[101,'Ent',accent],[121,'Open',soft]])txt(s,x,129,c,'Micro');
+}
+function select(i){
+ if(mode!==2)mark=i;
+ if(mode!==1)pet=i;
+ refresh();
+}
+function pickButtons(id,k,action){
+ [...document.querySelectorAll('#'+id+' button')].forEach((el,j)=>{
+   el.setAttribute('aria-pressed',j===k);
+   el.onclick=()=>action(j);
+ });
+}
+function refresh(){
+ document.body.classList.toggle('dark',dark);
+ $('footer a').href=dark?'?sheet=night':'?sheet=1';
+ pickButtons('theme',Number(dark),i=>{dark=!!i;refresh()});
+ pickButtons('mode',mode,i=>{mode=i;if(!mode)pet=mark;refresh()});
+ const a=designs[mark],b=designs[pet],same=mark===pet;
+ $('#counter').textContent='ЗНАК '+num(mark)+'   /   АГЕНТ '+num(pet);
+ $('#title').innerHTML=a.name+(same?'<span>.</span>':' <span>+ '+b.name+'</span>');
+ $('#note').textContent=same?a.note:'Знак «'+a.ru+'» и агент «'+b.ru+'». Выбирай их по отдельности или вернись к готовым парам.';
+ if(!$('#choices').children.length) designs.forEach((d,i)=>{
+   const el=document.createElement('button');el.className='tile';
+   el.onclick=()=>select(i);$('#choices').append(el);
+ });
+ [...$('#choices').children].forEach((el,i)=>{
+  const chosen=mode===2?i===pet:i===mark;
+  el.classList.toggle('chosen',chosen);
+  el.setAttribute('aria-label',num(i)+' '+designs[i].name);
+  el.setAttribute('aria-current',chosen?'true':'false');
+  el.innerHTML='<div class="split"><span class="num">'+num(i)+'</span><b>'+designs[i].name+'</b><i></i></div><div class="pair">'+image(mode===2?mark:i,'mark',ink())+image(mode===1?pet:i,'pet',blue())+'</div>';
+ });
+ $('#out').innerHTML=[[mark,'mark','Знак'],[mark,'mini','16 × 12'],[pet,'pet','Агент']].map(([i,k,label])=>'<a download="krax-'+designs[i].id+'-'+k+'.svg" href="'+uri(art(i,k, k==='mark'?ink():k==='mini'&&dark?'#60a5fa':blue()))+'">'+label+' ↓ SVG</a>').join('');
+ draw();
+}
+function move(step){select(((mode===2?pet:mark)+step+10)%10)}
+function look(step){selected=(selected+step+6)%6;draw()}
+if(params.has('sheet'))sheet();
+else{
+ g=$('canvas').getContext('2d');
+ mark=readIndex(params.get('mark')||7);pet=readIndex(params.get('pet')||params.get('mark')||7);mode=pet===mark?0:2;
+ $('#prev').onclick=()=>move(-1);$('#next').onclick=()=>move(1);$('#look').onclick=()=>look(1);
+ $('#size').onclick=()=>{$('#size').textContent=$('#frame').classList.toggle('native')?'Увеличить':'Масштаб 1:1'};
+ $('canvas').onclick=e=>{
+  const r=e.target.getBoundingClientRect(),x=(e.clientX-r.left)*240/r.width,y=(e.clientY-r.top)*135/r.height;
+  if(x<106)return look(1);
+  selected=Math.max(0,Math.min(4,Math.floor((y-19)/20)))+(selected===5?1:0);draw();
+ };
+ addEventListener('keydown',e=>{
+   if(e.altKey||e.ctrlKey||e.metaKey)return;
+   if(e.key==='ArrowRight')move(1);
+   else if(e.key==='ArrowLeft')move(-1);
+   else if(e.key==='ArrowDown')look(1);
+   else if(e.key==='ArrowUp')look(-1);
+   else if(e.code==='KeyT'){dark=!dark;refresh()}
+   else if(/^[0-9]$/.test(e.key))select((Number(e.key)+9)%10);
+   else return;
+   e.preventDefault();
+ });
+ refresh();
+}
+</script></body></html>

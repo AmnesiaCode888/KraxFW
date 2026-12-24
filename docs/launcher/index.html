@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>KraxFW · Пять вариантов главного меню</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#18191c;--muted:#585e67;--line:#cfd1d5;--blue:#125bdb;--gap:clamp(18px,2.25vw,36px)}
+body{margin:0 auto;width:min(94%,1512px);background:#f4f5f7;color:var(--ink);font:15px/1.45 "Segoe UI",Arial,sans-serif}
+button,a{font:inherit;color:inherit;cursor:pointer;text-decoration:none}
+button{background:none;border:none;padding:0}
+button:focus-visible,a:focus-visible{outline:3px solid #2773ff;outline-offset:3px}
+header,footer,.row,.brand,.head,.tools,.zoom{display:flex;align-items:center}
+header,footer,.row,.head,.tools{justify-content:space-between}
+header{padding:27px 0 23px;border-bottom:1px solid var(--line);margin-bottom:26px}
+.brand{gap:12px}
+.brand strong{font:700 29px/1 Arial;letter-spacing:-1.6px}
+.brand span{margin-left:7px;border-left:1px solid #bcbdc4;padding-left:18px;font-size:17px;font-weight:500;letter-spacing:-.4px}
+.switch,.zoom{display:flex;background:#e6e8ed;padding:4px;border-radius:10px}
+.switch button,.zoom button{font-weight:600;font-size:14px;color:var(--muted);padding:7px 17px;border-radius:7px}
+button[aria-pressed=true]{color:var(--ink);background:white;box-shadow:0 1px 3px #1621361c}
+main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px var(--gap)}
+.concept{display:block;width:100%;text-align:left}
+.head{font-size:20px;letter-spacing:-.65px;font-weight:600;line-height:26px;margin:0 0 12px}
+.head .id,.mono{font:13px/1.4 Consolas,monospace;letter-spacing:.04em}
+.head .id{color:var(--blue);margin-right:12px}
+.head svg{width:19px;color:#737b86}
+.concept:hover .head,.concept:hover .head svg{color:var(--blue)}
+.concept:hover canvas{outline:2px solid #2c70eb;outline-offset:3px}
+canvas{display:block;image-rendering:pixelated;background:black;width:100%;height:auto}
+.concept canvas{border-radius:8px;background:transparent}
+.note{display:block;color:var(--muted);font-size:14px;letter-spacing:-.1px;margin-top:10px}
+.controls{display:flex;flex-direction:column}
+.controls .head .mono{color:var(--muted);font-size:12px}
+.pad{border:1px solid #d5d9df;background:#e8ebef;border-radius:8px;padding:5.5%;display:flex;flex-direction:column;justify-content:center;gap:clamp(8px,1vw,16px);aspect-ratio:16/9}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(6px,.65vw,11px)}
+.keys button{background:#fff;box-shadow:0 3px #cbd0d9,0 4px 5px #1a284114;border:1px solid #d6dae0;border-radius:8px;font-size:15px;font-weight:600;line-height:1;height:clamp(49px,4.35vw,72px);position:relative}
+.keys b{display:block;font:12px/1 Consolas,monospace;color:#757985;margin-bottom:8px}
+.keys .on{color:white;background:#2365e9;border-color:#1b5bde;box-shadow:0 3px #1046b1,0 4px 6px #145be323}
+.keys .on b{color:#daeaff}
+.keys .enter{background:#22262f;color:white;border-color:#17191e;box-shadow:0 3px #050917,0 4px 6px #18264029}
+.keys .arrow{font:24px/1 Arial}
+.keys button:hover{filter:brightness(.94)}
+.keys button:active{transform:translateY(2px);box-shadow:none}
+footer{gap:16px;margin:32px 0 24px;border-top:1px solid var(--line);padding-top:16px;font-size:13px;color:var(--muted)}
+footer .mono{font-size:12px}
+dialog{border:none;background:#f4f5f7;color:inherit;max-width:min(94vw,1024px);width:100%;border-radius:16px;padding:24px;overscroll-behavior:contain}
+dialog::backdrop{background:#0b0e18b8}
+dialog .head{margin-bottom:20px}
+.close{font:28px/1 Arial;width:32px}
+.stage{display:flex;align-items:center;min-height:180px;background:#dfe3e9;border-radius:6px;overflow:auto}
+#big{width:var(--width);flex:none;margin:auto}
+.keys button:disabled{opacity:.45;cursor:default}
+.tools{gap:12px;flex-wrap:wrap;margin:18px 0 10px}
+.tools button,.tools a{font-size:14px;font-weight:600}
+.tools .zoom button{padding:5px 12px}
+dialog p{margin:8px 0 18px;font-size:15px;color:var(--muted)}
+dialog .keys{max-width:640px;margin:auto;grid-template-columns:repeat(8,1fr)}
+dialog .keys button{height:52px;font-size:14px}
+dialog .keys .arrow{font-size:22px}
+@media(max-width:1110px){main{grid-template-columns:repeat(2,minmax(0,1fr))}.keys button{height:clamp(50px,7vw,72px)}}
+@media(max-width:740px){body{width:92%}header{flex-wrap:wrap;padding:20px 0;gap:20px;margin-bottom:20px}.brand strong{font-size:25px}.brand span{font-size:15px}.switch{width:100%}.switch button{flex:1;padding:7px 2px}
+main{grid-template-columns:1fr;gap:28px}.head{font-size:19px;margin-bottom:10px}footer{flex-direction:column;align-items:flex-start}.pad{gap:14px}.keys button{height:clamp(48px,13vw,74px);font-size:14px}
+dialog{padding:14px}dialog .keys{grid-template-columns:repeat(4,1fr);row-gap:12px}.stage{min-height:0}.tools .zoom button{padding:5px 8px}.tools{margin-top:12px}dialog p{font-size:14px}.controls .head .mono{display:none}}
+</style>
+<header>
+ <div class="brand">
+  <svg width="35" height="32" viewBox="0 0 35 32" aria-hidden="true"><path fill="#2064ed" d="M7 1h8l-3 11h10l3-11h8l-8 30h-8l3-12H10L7 31H0z"/></svg>
+  <strong>KraxFW</strong><span>Главное меню</span>
+ </div>
+ <a href="sigil.html" style="color:var(--blue);font-weight:600">Новая серия 06–10 ↗</a>
+ <div class="switch"><button id="home">Главная</button><button id="inside">Внутри раздела</button></div>
+</header>
+<main>
+ <section class="controls">
+  <div class="head">Управление<span class="mono" id="state" aria-live="polite"></span></div>
+  <div class="pad"><div class="keys"></div></div>
+  <span class="note">Нажми на макет, чтобы увеличить его.</span>
+ </section>
+</main>
+<footer><span class="mono">M5Stack Cardputer-Adv &nbsp; / &nbsp; 240 × 135 &nbsp; / &nbsp; RGB565</span>
+ <span>Время и заряд условные. Макеты работают локально и не запускают модули.</span></footer>
+<dialog aria-labelledby="heading">
+ <div class="head"><span id="heading"></span><button class="close" aria-label="Закрыть">×</button></div>
+ <div class="stage"><canvas id="big" width="240" height="135"></canvas></div>
+ <div class="tools">
+  <div class="zoom"><button>Авто</button><button>1×</button><button>2×</button><button>3×</button><button>4×</button></div>
+  <a id="save" download>PNG ↓</a>
+  <div><button id="prev" aria-label="Предыдущий макет">←</button> &nbsp; Макет &nbsp; <button id="next" aria-label="Следующий макет">→</button></div>
+ </div>
+ <p id="detail"></p>
+ <div class="keys"></div>
+ <span class="note" id="legend"></span>
+</dialog>
+<script>
+'use strict';
+// Subsets of the packed glyphs in src/ui/SmoothFonts.cpp. No browser fonts on the LCD.
+const fonts = {"Micro":{"0":[6,7,6,0,-7,"07ED402D36C06A00D17900C26A00D12D36C007ED40"],"1":[5,7,6,0,-7,"0FF8000880008800088000880008800EFFE"],"2":[5,7,6,0,-7,"1AED45728B0005B001C301C501C5006FFFD"],"3":[5,7,6,0,-7,"08ED52826C0005B04FE50004D5614D1AED5"],"4":[6,7,6,0,-7,"003F5000AB50049A500B2A50680A509FFFF4000A50"],"5":[5,7,6,0,-7,"1FFF81C0001C0001FFD50005D0005D6FFD5"],"6":[6,7,6,0,-7,"04DFC01E70005C00006BDE805D23E22D23E207EE70"],"7":[5,7,6,0,-7,"5FFFE00069000B4002D00088000C3004C00"],"8":[6,7,6,0,-7,"09EE604D24D02C24C009FF605C23D16C13E11BEE70"],"9":[6,7,6,0,-7,"0AED306B15C06B15F01BFBE20002E0001AA00FFB20"]," ":[0,0,3,0,0,""],"-":[3,1,3,0,-3,"9FD"],"/":[3,7,3,0,-7,"00C0490940C0490950C00"],":":[1,5,3,1,-5,"E000E"],"B":[6,7,6,0,-7,"3FFEA03C02D43C02D33FFFB03C01A73C01A83FFFC2"],"E":[6,7,6,0,-7,"3FFFF13C00003C00003FFFE03C00003C00003FFFF3"],"H":[6,7,7,0,-7,"3C000E3C000E3C000E3FFFFE3C000E3C000E3C000E"],"R":[6,7,6,0,-7,"3FFE803C03E13C03E13FFF703C06C03C00B63C004C"],"T":[7,7,6,-1,-7,"1FFFFF9000B400000B400000B400000B400000B400000B400"],"W":[9,7,9,0,-7,"A604F20787907C60B53C0A590D10D1C0B3C00B6A0B79007D709D6004F405F20"],"a":[5,5,6,0,-5,"2FFC3000692CFFB7A17B3DEAB"],"b":[6,8,6,0,-8,"4A00004A00004A00004BCE704E33D24B00B44E33D24BCE70"],"c":[5,5,5,0,-5,"09EF76C200870006C20009EF7"],"d":[5,8,6,0,-8,"0000D0000D0000D0AEAD6B16E8700D6B16E0AEAD"],"e":[6,5,6,0,-5,"09EE605B23D08FFFF16A200009EFE0"],"i":[2,7,3,0,-7,"3B003B3B3B3B3B"],"k":[6,8,5,0,-8,"4A00004A00004A00004A09904BA7004EC0004A7A004A07B0"],"m":[8,5,9,0,-5,"4CCE6BE84D34E42D4A00D00D4A00D00D4A00D00D"],"o":[5,5,6,0,-5,"0AED46B25D8700D6B25D0AED5"],"p":[6,7,6,0,-5,"4BCE704E33D24B00B44E33D24BCE704A00004A0000"],"r":[4,5,4,0,-5,"4BCB4E304B004A004A00"],"s":[5,5,5,0,-5,"3DFF0890002BC80001C49FFB1"],"t":[4,6,4,0,-6,"4B00CFF64B004B003B000CF6"],"y":[6,7,5,0,-5,"9601D03B07800B3C2006BA0000E40003C0005F6000"],"·":[2,1,3,0,-4,"1E"]},"Mono":{"0":[5,7,5,0,-7,"08EC23D2996A03C79B5D6A03C3D29908EC2"],"1":[4,7,5,1,-7,"EF8008800880088008800880DFFD"],"2":[5,7,5,0,-7,"1AEC2572A900078002C102B301C4006FFFB"],"3":[5,7,5,0,-7,"09EC2481990019805FD10018A6618B2BED4"],"4":[5,7,5,0,-7,"004F300AD3058C30B1C3680C39FFFF000C3"],"5":[5,7,5,0,-7,"2FFF52C0002C0002FFC30018A0018A7FFC3"],"6":[5,7,5,0,-7,"06EF72E5006A0007BEE56C25C3C25C09ED5"],"7":[5,7,5,0,-7,"7FFFB00086000C1004A000A5001D0006A00"],"8":[5,7,5,0,-7,"0AED44C17A3C2790AFE35B16B7B16C1BFD5"],"9":[5,7,5,0,-7,"1BEC27B1897B17C1CFAC0005B002C80FEB1"]," ":[0,0,5,0,0,""],"/":[5,7,5,0,-7,"00079000C20069000C20069000C20069000"]},"Hero":{"2":[13,16,15,1,-16,"037BDEFEB60004FFFFFFFFFB104FFA315EFFF904F500005FFFF135000000FFFF400000000EFFF400000002FFFF100000008FFFA00000004FFFE20000005EFFE40000006FFFE40000008FFFE30000009FFFD2000001AFFFC20000004FFFFFFFFFFF64FFFFFFFFFFF6"]," ":[0,0,8,0,0,""],"B":[14,16,17,2,-16,"FFFFFFFEC94000FFFFFFFFFFF800FFFF3005FFFF30FFFF3000BFFF70FFFF30009FFF80FFFF3000BFFF70FFFF3005FFFE10FFFFFFFFFFD300FFFFFFFFFFF900FFFF3003BFFF90FFFF30001FFFF1FFFF30000EFFF3FFFF30002FFFF2FFFF3003BFFFC0FFFFFFFFFFFE30FFFFFFFFEB7100"],"C":[14,16,16,1,-16,"000028CEFEDB830019FFFFFFFFFB01CFFFC51138EB0AFFFB000000283FFFF2000000009FFFB000000000CFFF8000000000DFFF6000000000DFFF6000000000CFFF80000000009FFFB0000000003FFFF2000000000AFFFB0000002801CFFFC51138EB001AFFFFFFFFFB000038CEFEDB83"],"D":[16,16,18,2,-16,"FFFFFFEDB8300000FFFFFFFFFFFB2000FFFF3015BFFFE200FFFF300009FFFD00FFFF300000DFFF60FFFF3000008FFFC0FFFF3000004FFFF0FFFF3000003FFFF1FFFF3000003FFFF1FFFF3000004FFFF0FFFF3000008FFFC0FFFF300000DFFF60FFFF300009FFFD00FFFF3015BFFFE200FFFFFFFFFFFB2000FFFFFFEDB8300000"],"E":[12,16,15,2,-16,"FFFFFFFFFFF3FFFFFFFFFFF3FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFFFFFFFFC0FFFFFFFFFFC0FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFFFFFFFFF7FFFFFFFFFFF7"],"F":[12,16,15,2,-16,"FFFFFFFFFFF3FFFFFFFFFFF3FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFFFFFFFFC0FFFFFFFFFFC0FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000"],"G":[16,16,18,1,-16,"000028BDEFEDB8400019FFFFFFFFFFD001CFFFD62025AFD00AFFFC10000003903FFFF200000000008FFFB00000000000CFFF800000000000DFFF60000FFFFFF7DFFF60000FFFFFF7CFFF80000008FFF79FFFB0000008FFF73FFFF2000008FFF70AFFFB000008FFF701CFFFC5102AFFF7001AFFFFFFFFFFF7000038CEFEDCA740"],"I":[5,16,8,2,-16,"FFFF3FFFF3FFFF3FFFF3FFFF3FFFF3FFFF3FFFF3FFFF3FFFF3FFFF3FFFF3FFFF3FFFF3FFFF3FFFF3"],"K":[16,16,17,2,-16,"FFFF300006FFFF70FFFF30006FFFF600FFFF3007FFFF6000FFFF307FFFF60000FFFF37FFFF600000FFFFAFFFF5000000FFFFFFFF50000000FFFFFFF700000000FFFFFFFE30000000FFFFEFFFE3000000FFFF5DFFFE300000FFFF32DFFFE40000FFFF302DFFFE4000FFFF3002DFFFE400FFFF30002DFFFE40FFFF300002DFFFE4"],"L":[12,16,14,2,-16,"FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFF30000000FFFFFFFFFFF7FFFFFFFFFFF7"],"M":[18,16,22,2,-16,"FFFFF80000009FFFFDFFFFFE000001EFFFFDFFFFFF500007FFFFFDFFFFFFC0000DFFFFFDFFFEEFF3005FFEFFFDFFFE9FF900BFF8FFFDFFFE2FFF13FFE2FFFDFFFE0BFF79FF91FFFDFFFE05FFDEFF31FFFDFFFE00DFFFFB01FFFDFFFE007FFFF501FFFDFFFE001EFFD001FFFDFFFE0009FF7001FFFDFFFE0000000001FFFDFFFE0000000001FFFDFFFE0000000001FFFD"],"R":[15,16,17,2,-16,"FFFFFFFEC930000FFFFFFFFFFF6000FFFF3028FFFE100FFFF3000DFFF500FFFF3000BFFF700FFFF3000BFFF600FFFF3000DFFF200FFFF3028FFF9000FFFFFFFFFE70000FFFFFFFFFE80000FFFF304DFFF9000FFFF3003FFFF400FFFF3000AFFFB00FFFF30003FFFF40FFFF30000AFFFB0FFFF300003FFFF4"],"S":[14,16,16,1,-16,"0017CEFEEDB92003EFFFFFFFFF300DFFE51138EF304FFF70000019306FFF60000000006FFFD4000000003FFFFFDA7300000AFFFFFFFFD500019FFFFFFFFF7000026AEFFFFFE000000003AFFFF3000000000DFFF3481000000DFFF15FE951029FFFA05FFFFFFFFFFD20169CDEFFEB6000"],"T":[15,16,15,0,-16,"DFFFFFFFFFFFFFDDFFFFFFFFFFFFFD000009FFF900000000009FFF900000000009FFF900000000009FFF900000000009FFF900000000009FFF900000000009FFF900000000009FFF900000000009FFF900000000009FFF900000000009FFF900000000009FFF900000000009FFF900000000009FFF900000"],"U":[14,16,18,2,-16,"FFFF300005FFFDFFFF300005FFFDFFFF300005FFFDFFFF300005FFFDFFFF300005FFFDFFFF300005FFFDFFFF300005FFFDFFFF300005FFFDFFFF300005FFFDFFFF300005FFFDEFFF300005FFFCDFFF400006FFFB9FFF80000AFFF73FFFE6127FFFE105EFFFFFFFFE300028CEFFEB7100"],"W":[24,16,24,0,-16,"4FFFB00000EFFF400008FFF70EFFE00003FFFF70000BFFF40BFFF30007FFFFB0000EFFE008FFF7000BFFFFE0003FFFB004FFFB000EFEBFF3007FFF8001FFFE003FFB8FF700AFFF4000CFFF306FF84FFA00EFFF10009FFF60AFF40FFE02FFFC00005FFFA0DFF10CFF26FFF900001FFFD2FFC008FF6AFFF500000DFFF7FF8005FF9DFFF2000009FFFEFF5001FFEFFFD0000006FFFFFF1000CFFFFFA0000002FFFFFD00009FFFFF60000000DFFFF900005FFFFF20000000AFFFF600002FFFFE0000"],"a":[14,12,15,0,-12,"0027BDFFEC710000FFFFFFFFFD2000C731028FFFA0000000000DFFE00028CEFFFFFFF103EFFFFFFFFFF20CFFF9200CFFF20FFFE0000EFFF20FFFE0004FFFF20CFFF714DFFFF204FFFFFFBCFFF2004BEFD80CFFF2"],"c":[12,12,13,0,-12,"00016BEFEC71003DFFFFFFF902EFFF82137709FFF90000000DFFF30000000FFFF00000000FFFF00000000DFFF300000009FFF900000002EFFF821378003DFFFFFFF900016BEFEC71"],"d":[13,17,16,1,-17,"000000000FFFE000000000FFFE000000000FFFE000000000FFFE000000000FFFE004BEEC50FFFE06FFFFFF9FFFE3FFFE404EFFFE9FFF70007FFFEDFFF20002FFFEFFFF00000FFFEFFFF00000FFFEDFFF20002FFFE9FFF70007FFFE3FFFE404EFFFE06FFFFFF9FFFE004BEEC60FFFE"],"e":[14,12,15,0,-12,"00017BEFEC7100003DFFFFFFFC2002EFFE514EFFC009FFF60006FFF60DFFF10003FFFA0FFFFFFFFFFFFC0FFFFFFFFFFFFD0DFFE00000000009FFF50000000002EFFE621248C4003DFFFFFFFFF500017BEFEDB830"],"f":[10,17,10,0,-17,"0002ADFFFC002EFFFFFC008FFF800000AFFF300000AFFF30009FFFFFFFF79FFFFFFFF700AFFF300000AFFF300000AFFF300000AFFF300000AFFF300000AFFF300000AFFF300000AFFF300000AFFF300000AFFF3000"],"g":[13,17,16,1,-12,"004BEEC60FFFE06FFFFFF9FFFE3FFFE404EFFFE9FFF70007FFFEDFFF20002FFFEFFFF00000FFFEFFFF00000FFFEDFFF20002FFFE9FFF70007FFFE2FFFE404EFFFE06FFFFFF9FFFE004BEEC60FFFD000000003FFFB000000009FFF608942028FFFD008FFFFFFFFC20016BDFEDA5000"],"h":[13,17,16,1,-17,"3FFFB000000003FFFB000000003FFFB000000003FFFB000000003FFFB000000003FFFB07DFEB303FFFBCFFFFFF33FFFFC319FFFA3FFFF3001FFFD3FFFD0000EFFE3FFFB0000EFFE3FFFB0000EFFE3FFFB0000EFFE3FFFB0000EFFE3FFFB0000EFFE3FFFB0000EFFE3FFFB0000EFFE"],"i":[5,17,8,1,-17,"3FFFB3FFFB3FFFB3FFFB000003FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB"],"l":[5,17,8,1,-17,"3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB3FFFB"],"m":[21,12,23,1,-12,"3FFFB19DFD7005CEEC5003FFFBCFFFFFA8FFFFFF603FFFFB22DFFFF814FFFE03FFFF2008FFFD000CFFF23FFFC0007FFF9000AFFF33FFFB0007FFF7000AFFF33FFFB0007FFF7000BFFF33FFFB0007FFF7000BFFF33FFFB0007FFF7000BFFF33FFFB0007FFF7000BFFF33FFFB0007FFF7000BFFF33FFFB0007FFF7000BFFF3"],"n":[13,12,16,1,-12,"3FFFB07DFEB303FFFBCFFFFFF33FFFFC319FFFA3FFFF3001FFFD3FFFD0000EFFE3FFFB0000EFFE3FFFB0000EFFE3FFFB0000EFFE3FFFB0000EFFE3FFFB0000EFFE3FFFB0000EFFE3FFFB0000EFFE"],"o":[15,12,15,0,-12,"00017CEFEC82000004EFFFFFFFE50002EFFE403DFFF3009FFF70005FFFB00DFFF20000FFFF10FFFF00000EFFF20FFFF00000EFFF20DFFF20000FFFF109FFF70005FFFB002EFFE403DFFF30004EFFFFFFFE50000017CEFEC82000"],"p":[14,17,16,1,-12,"3FFFB18DFEA2003FFFBCFFFFFE303FFFFC217FFFD03FFFF3000BFFF53FFFD00006FFF93FFFB00004FFFB3FFFB00004FFFB3FFFD00006FFF93FFFF3000AFFF53FFFFC216FFFD03FFFBCFFFFFE303FFFB18DFEA2003FFFB0000000003FFFB0000000003FFFB0000000003FFFB0000000003FFFB000000000"],"r":[10,12,11,1,-12,"3FFFB18DFC3FFFBCFFFC3FFFFD51003FFFF300003FFFD000003FFFB000003FFFB000003FFFB000003FFFB000003FFFB000003FFFB000003FFFB00000"],"s":[12,12,13,1,-12,"029DEFDC94003EFFFFFFFF40AFFC30237C40DFFA00000000CFFFDA8620007FFFFFFFFB1008EFFFFFFFA0000479CFFFF00000000BFFF09A53103DFFC0AFFFFFFFFE4015ACEFEC9200"],"t":[11,15,11,0,-15,"00CFFF1000000CFFF1000000CFFF10000BFFFFFFFFF0BFFFFFFFFF000CFFF1000000CFFF1000000CFFF1000000CFFF1000000CFFF1000000CFFF1000000CFFF1000000AFFF60000005FFFFFFA00006CEFFFA0"],"u":[13,12,16,1,-12,"5FFF90001FFFC5FFF90001FFFC5FFF90001FFFC5FFF90001FFFC5FFF90001FFFC5FFF90001FFFC5FFF90001FFFC4FFF90003FFFC4FFFB0008FFFC1FFFF515EFFFC08FFFFFF8FFFC006CFEB41FFFC"],"v":[14,12,14,0,-12,"7FFF600001FFFC2FFFB00006FFF70BFFF1000BFFE105FFF7002FFFA000DFFC007FFF40008FFF30CFFD00002FFF83FFF700000BFFD8FFF1000005FFFFFFA0000000EFFFFF400000008FFFFD000000002FFFF70000"],"y":[14,17,14,0,-12,"8FFF500001FFFB2FFFB00007FFF60AFFF2000BFFF104FFF8002FFFA000DFFD007FFF50007FFF50CFFE00001EFFB2FFF9000009FFF8FFF3000003FFFFFFD0000000BFFFFF700000005FFFFF200000000DFFFB0000000008FFF6000000000AFFE1000000004FFF90000000CFFFFD10000000CFFD92000000"]},"Title":{"0":[8,8,8,0,-8,"03BFE9000DE37F805FB01FE07FA00FF17FA00FF15FB01FE00DE37F8003CFE910"],"1":[6,8,8,1,-8,"CFFF2000EF2000EF2000EF2000EF2000EF2000EF20BFFFFE"],"2":[7,8,8,0,-8,"2FFFE900001BF700009FA0004FF4002EF6001DF7000BF90002FFFFFB"],"3":[7,8,8,0,-8,"05CFEA10A31BF80001BF600EFFB00002BF900006FB4822BF808DFD80"],"4":[8,8,8,0,-8,"000AFF00007FFF0003E8EF001DC0EF007F30EF008FFFFFF30000EF000000EF00"],"5":[7,8,8,0,-8,"0DFFFF50DD00000DD00000DFFEA10001AFA00004FD0001AFA3FFFE91"],"6":[8,8,8,0,-8,"008DFF9009F810001FD000004FEDEC305FF44FD02FE00EF00BF34FC002BEEB20"],"7":[7,8,8,0,-8,"5FFFFFC0000AFA0002FF30008FB0000DF40005FC0000BF60003FD000"],"8":[7,8,8,0,-8,"06DFEB31FE26FB1EE26FA05EFFC12ED25FB5FA00FE2FD25FC06CEEB2"],"9":[7,8,8,0,-8,"05CFE803FC19F67F905FC4FC19FE07DFCFE00004FB0002CF40EFFC50"]," ":[0,0,4,0,0,""],"&":[10,8,10,0,-8,"007DFF800002FD10000000EF7000000AFFF40FA04FC5FE6F805F908FFF201EE32EFC0004CEECCFA0"],"-":[4,2,5,0,-4,"7FFF7FFF"],"/":[4,9,4,0,-8,"006D00A900E405E009A00E504E109A00D600"],"A":[9,8,9,0,-8,"003FFA000009FFF10000EF9F70005FB3FC000AF60DF301FFFFFF807F8001FD0CF4000CF5"],"B":[7,8,8,1,-8,"FFFFD80FF22EF3FF22EF3FFFFFA0FF21CF6FF208F9FF21CF7FFFFD90"],"C":[8,8,8,0,-8,"007DFED40AFA22763FE100007FC000007FC000003FE100000AFA2275007DFED4"],"D":[8,8,9,1,-8,"FFFEC810FF22AFB0FF200DF5FF200AF8FF200AF8FF200DF5FF22AFB0FFFED810"],"E":[6,8,8,1,-8,"FFFFFAFF2000FF2000FFFFF6FF2000FF2000FF2000FFFFFB"],"F":[6,8,8,1,-8,"FFFFFAFF2000FF2000FFFFF6FF2000FF2000FF2000FF2000"],"G":[9,8,9,0,-8,"007CFFDA00AFB315B03FE1000007FC0000007FC00FFF43FE100CF40AFB21CF4007DFEDB2"],"H":[8,8,9,1,-8,"FF200DF4FF200DF4FF200DF4FFFFFFF4FF200DF4FF200DF4FF200DF4FF200DF4"],"I":[3,8,4,1,-8,"FF2FF2FF2FF2FF2FF2FF2FF2"],"J":[5,10,4,-1,-8,"00FF200FF200FF200FF200FF200FF200FF200FF106FD0AEB30"],"K":[8,8,9,1,-8,"FF207FD2FF28FD20FF9FD200FFFD2000FFFF6000FF6FF600FF25FF60FF205FF6"],"L":[6,8,7,1,-8,"FF2000FF2000FF2000FF2000FF2000FF2000FF2000FFFFFB"],"M":[9,8,11,1,-8,"FFD001EFEFFF606FFEFFCC0DCFEFF6F9F5FEFF0DFD1FEFF07F61FEFF00001FEFF00001FE"],"N":[8,8,9,1,-8,"FF900CF4FFF20CF4FFEA0CF4FF8F3CF4FF1EBCF4FF07FEF4FF01DFF4FF006FF4"],"O":[9,8,9,0,-8,"018DFEB300BF915EE24FE0009F97FC0006FC7FB0006FC4FE0009F90BF915EE2018DFEB30"],"P":[7,8,8,1,-8,"FFFFD80FF21CF6FF209F9FF21CF6FFFFD80FF20000FF20000FF20000"],"Q":[9,10,9,0,-8,"018DFEA300BF915EE24FE0009F97FC0006FC7FB0006FC4FE0009F90BF815EE2018DFFD3000000CE30000003FC0"],"R":[8,8,8,1,-8,"FFFFD600FF23FF20FF20DF40FF23FE10FFFFE400FF26FD10FF20BF80FF204FE1"],"S":[8,8,8,0,-8,"04CEFD801ED226803FD100001EFFC81003AEFFD000004FF13B413FD02BEFEC40"],"T":[8,8,8,0,-8,"EFFFFFF7005FC000005FC000005FC000005FC000005FC000005FC000005FC000"],"U":[7,8,9,1,-8,"FF203FEFF203FEFF203FEFF203FEFF203FEEF203FDAF819F91AEFD91"],"V":[9,8,9,0,-8,"CF5000CF57FA003FD01FF108F800AF70DF3005FC4FC0000EFBF700009FFF100003FFB000"],"W":[12,8,12,0,-8,"9F701FF305FB5FB05FF709F72FE08ECA0CF40DF3CB9E1FE00AF7F76F6FB006FDF42FDF8002FFE00DFF5000DFC00AFF10"],"X":[9,8,8,0,-8,"6FC006FC00BF82EF3002EFCF700005FFC000007FFD10003EEBF9000CF71DF408FB004FD1"],"Y":[10,8,8,-1,-8,"0CF8008FC003FF33FE20007FCCF700000CFFC0000003FF30000001FF00000001FF00000001FF0000"],"Z":[8,8,8,0,-8,"6FFFFFF600009FF40006FF80003EFB0001DFE2000AFF40006FF700008FFFFFF8"],"a":[7,6,7,0,-6,"0FFFE9000019F71AEFFF97FA17F97FA2CF91BFFFF9"],"b":[8,9,8,0,-9,"2FD000002FD000002FD000002FFFFD502FF53EE22FE00AF52FE00AF52FF53EE22FFFFD50"],"c":[6,6,7,0,-6,"04CEFC3EE3007F90007F90003EE30004CEFC"],"d":[7,9,8,0,-9,"00000FE00000FE00000FE06EFFFE3FD27FE7F901FE7F901FE3FD27FE07EFFFE"],"e":[7,6,7,0,-6,"04CEEA13FC15FA7FFFFFE7F900003FE300005CEFFA"],"f":[5,9,5,0,-9,"04DFD0BF400DF20CFFFB0DF200DF200DF200DF200DF20"],"g":[7,8,8,0,-6,"06EFFFE3FD27FE7F901FE7F901FE3FD27FE06EFFFE00005FC0CFFEB3"],"h":[7,9,8,0,-9,"2FD00002FD00002FD00002FFFFE52FF53FD2FD00FF2FD00FF2FD00FF2FD00FF"],"i":[3,9,4,0,-9,"2FD2FD0002FD2FD2FD2FD2FD2FD"],"j":[4,11,4,-1,-9,"02FD02FD000002FD02FD02FD02FD02FD02FD04FB6FD4"],"k":[8,9,7,0,-9,"2FD000002FD000002FD000002FD07FB12FD7FB102FFFB0002FEEE3002FD4FE302FD05FE3"],"l":[3,9,4,0,-9,"2FD2FD2FD2FD2FD2FD2FD2FD2FD"],"m":[11,6,11,0,-6,"2FFFFECEFC22FF47FF38F82FD04FC06F92FD04FB06FA2FD04FB06FA2FD04FB06FA"],"n":[7,6,8,0,-6,"2FFFFE52FF53FD2FD00FF2FD00FF2FD00FF2FD00FF"],"o":[8,6,8,0,-6,"05CEEA103FD26FB07F800FF07F800FF03FD26FB005CEEA10"],"p":[8,8,8,0,-6,"2FFFFD502FF53EE22FE00AF52FE00AF52FF53EE22FFFFD502FD000002FD00000"],"q":[7,8,8,0,-6,"06EFFFE3FD27FE7F901FE7F901FE3FD27FE06EFFFE00000FE00000FE"],"r":[6,6,5,0,-6,"2FFFF72FF6002FE0002FD0002FD0002FD000"],"s":[6,6,7,0,-6,"1AEFFA6F92006FFFD609EFFE0003EE6FFFD5"],"t":[5,8,5,0,-8,"0EF100EF10DFFFF0EF100EF100EF100DF2007EFD"],"u":[7,6,8,0,-6,"3FC00FE3FC00FE3FC00FE3FC01FE1FE27FE07EFFFE"],"v":[7,6,7,0,-6,"AF502FD4FA08F70DE1DF107F9FA002FFF4000AFD00"],"w":[10,6,10,0,-6,"8F60DF14FA4FA2FF58F60ED6EC8BF20BFBB9CED007FF75FFA003FF41FF60"],"x":[7,6,7,0,-6,"6FA09F70AF9FB001DFE2002EFE300BF8FC08F908F9"],"y":[7,8,7,0,-6,"AF502FC4FA08F60CF2CE106F9FA000EFF40008FD00007F7000EFA000"],"z":[6,6,6,0,-6,"6FFFFD001CFC00BFD209FE306FE4008FFFFD"],"·":[3,2,4,1,-5,"DF1DF1"],"→":[9,5,9,0,-6,"000001B30000000AD26FFFFFFFA000000AD2000001B30"],"↓":[6,8,9,2,-8,"01F50001F50001F50001F50001F50065F6806EFE9006F800"]},"Body":{"0":[7,8,7,0,-8,"03CFC300C929C03F101F25D000D45D000D43F101F20C929C003CFC30"],"1":[5,8,7,1,-8,"CFF4000D4000D4000D4000D4000D4000D40AFFFF"],"2":[6,8,7,0,-8,"07DEB23A32AB00006C0000B8000AA000AA000BA0004FFFFE"],"3":[7,8,7,0,-8,"05DFC400A418D000018C000CFE3000018D000001F239228D008EEC30"],"4":[7,8,7,0,-8,"0008F50003BD5000C3D500870D504C00D508FFFFF70000D500000D50"],"5":[7,8,7,0,-8,"0DFFF800D400000D400000DEEB3000029C000002F000029C03FFEB30"],"6":[7,8,7,0,-8,"01AEFC009C30001F300003E9FD604F815E22F200D50B815E203CFD60"],"7":[7,8,7,0,-8,"2FFFFF100008B00000D500005D00000A800001E300007B00000C6000"],"8":[7,8,7,0,-8,"06DFD600F616F00D616D004EFE401E616E14E000E42F616E206DFD60"],"9":[7,8,7,0,-8,"06DFC202E518B05D002F12E518F306DF9E300004F10003C900CFEA10"]," ":[0,0,4,0,0,""],"&":[9,8,9,0,-8,"00AEC300005D24800006C00000003F8000001D5BA05B05C009BB502E713DE2005DFD78C1"],"-":[4,1,4,0,-4,"8FF8"],".":[2,1,4,1,-1,"D6"],"/":[4,9,4,0,-8,"007900B501D005A00A600D104B009700D200"],"A":[8,8,8,0,-8,"002F9000008BE10000D4B60004D06B000A801E201EFFFF806C0005D0B70000D5"],"B":[6,8,8,1,-8,"EFFEA1E402D6E402D5EFFFB0E402C8E4007CE402C9EFFEB2"],"C":[8,8,8,0,-8,"019DFD700AC414A23F2000006D0000006D0000003F2000000BC414A2019EFD70"],"D":[7,8,8,1,-8,"EFFEB40E4039F4E4000AAE40007CE40007CE4000BAE4039F4EFFEB40"],"E":[6,8,7,1,-8,"EFFFF3E40000E40000EFFFF0E40000E40000E40000EFFFF5"],"F":[5,8,6,1,-8,"EFFFBE4000E4000EFFF6E4000E4000E4000E4000"],"G":[8,8,9,0,-8,"019DFD910AC413863F2000006D0000006D004FFA3F20008A0BC412AA019DFDA2"],"H":[7,8,8,1,-8,"E4000E4E4000E4E4000E4EFFFFF4E4000E4E4000E4E4000E4E4000E4"],"I":[2,8,3,1,-8,"E4E4E4E4E4E4E4E4"],"J":[4,10,3,-1,-8,"00E400E400E400E400E400E400E400E305E19E70"],"K":[7,8,7,1,-8,"E401CA0E41C900E5D9000EE90000EAD2000E48D200E408D20E4008D2"],"L":[6,8,6,1,-8,"E40000E40000E40000E40000E40000E40000E40000EFFFF2"],"M":[8,8,9,1,-8,"EE0007F7EC600DC7E6B04BA7E3D3A6A7E37AD0A7E31E80A7E30000A7E30000A7"],"N":[7,8,8,1,-8,"ED000E3ED600E3E7D00E3E3B70E3E34E1E3E30A8E3E303EE3E300AF3"],"O":[9,8,9,0,-8,"019EFD6000BC416E603F20008D06D00004F06D00004F03F20008D00BC416E60019EFD600"],"P":[6,8,7,1,-8,"EFFD60E406F2E400E4E406F2EFFD60E40000E40000E40000"],"Q":[9,9,9,0,-8,"019EFD6000BC416E603F20008D06D00004F06D00004F03F20008C00AC416E50019EFF50000001AB10"],"R":[7,8,8,1,-8,"EFFD600E406F20E400E40E406E20EFFF600E417D10E400B80E4003E2"],"S":[7,8,7,0,-8,"06DFC503F514A04D000000BC85000037BC100000D659315F407DFD80"],"T":[8,8,7,-1,-8,"1FFFFFFC0004E0000004E0000004E0000004E0000004E0000004E0000004E000"],"U":[8,8,8,0,-8,"1F1000F21F1000F21F1000F21F1000F21F1000F20E3002F00BB22AB002BEEB20"],"V":[8,8,8,0,-8,"B70000D56C0005D01E300A800A901E2004E07B0000D6C600008CE100002F9000"],"W":[11,8,11,0,-8,"9A006F300B75D009C700E31F20C6B04E00C61D0D08A009A6A0B3B7005D96087E3001FD204DD0000CD001FA00"],"X":[8,8,8,0,-8,"2E4009B006D14E2000B9D500002EA000005ED10002D5B9000A902E406D1006D1"],"Y":[7,8,7,0,-8,"B8000C72E407B006D3E2000BE700004E000004E000004E000004E000"],"Z":[8,8,8,0,-8,"7FFFFFE000001D600000B9000008B000006D100003E300002D5000008FFFFFF1"],"a":[6,6,7,0,-6,"0EFEB200019909EFFB4D306C5D23CC0AED9C"],"b":[6,9,7,1,-9,"F00000F00000F00000F8ED60F915E2F200B6F200B6F915E2F8ED60"],"c":[6,6,6,0,-6,"05CFF72E71006C00006C00002E610005CFF7"],"d":[6,9,7,0,-9,"00000F00000F00000F06DE8F2E519F6B002F6B002F2E519F06DE8F"],"e":[7,6,7,0,-6,"04CFD502D414E16FFFFF46C000002E7100004CFFE0"],"f":[5,9,4,0,-9,"04DF20B7000C400CFFD00C4000C4000C4000C4000C400"],"g":[6,8,7,0,-6,"06DE8F2E519F6B002F6B002F2E519F06EE8E00019B0BFEC3"],"h":[6,9,7,1,-9,"F00000F00000F00000F8EE60F915E0F100F1F000E1F000E1F000E1"],"i":[2,8,3,1,-8,"F100F1F1F1F1F1F1"],"j":[4,10,3,-1,-8,"00F1000000F100F100F100F100F100F103E04E80"],"k":[6,9,6,1,-9,"F00000F00000F00000F00AA0F1B900FC7000F9B100F09C10F008C1"],"l":[2,9,3,1,-9,"F1F1F1F1F1F1F1F1F1"],"m":[9,6,11,1,-6,"F8EE5AED3F817F719AF103E005CF002E004CF002E004CF002E004C"],"n":[6,6,7,1,-6,"F8EE60F915E0F100F1F000E1F000E1F000E1"],"o":[7,6,7,0,-6,"05DEC302E519C06C001F16C001F12E519C005DEC30"],"p":[6,8,7,1,-6,"F8ED60F915E2F200B6F200B6F915E2F8ED60F00000F00000"],"q":[6,8,7,0,-6,"06DE8F2E519F6B002F6B002F2E519F06DE8F00000F00000F"],"r":[4,6,5,1,-6,"F8E9F910F100F000F000F000"],"s":[6,6,6,0,-6,"1AEFD06C10003EA610038BD10003E37FFE80"],"t":[5,8,4,0,-8,"0F0000F000BFFF10F0000F0000F0000E30008EF1"],"u":[6,6,7,0,-6,"2E000F2E000F2E000F1E001F0E519F06EE8F"],"v":[7,6,7,0,-6,"89002E13E007A00C60D5007B4D0001EA80000AF300"],"w":[9,6,9,0,-6,"7A04F40A73D08C80D30E2C5C3D00A7D0D7A007DA0AD6002F606F20"],"x":[7,6,7,0,-6,"3E309B007C5D1000AF40001CE50009A3E206D107C0"],"y":[7,8,7,0,-6,"89002E12E108900A70D3004C5B0000CD500007D00001A70003FC1000"],"z":[6,6,6,0,-6,"7FFFF50005B0004C1003C2002C30009FFFF6"]}};
+const $ = s=>document.querySelector(s);
+const names=['WiFi','BLE','Remote','System'];
+const desc=['Scan 2.4 GHz','Nearby LE','USB / BT HID','Power & tools'];
+const items=[
+ ['Scanner','Channel Map','Live RSSI','Radio Info'],
+ ['Scanner','Signal Radar','Env Stats'],
+ ['USB','Bluetooth'],
+ ['Settings','Battery & Power','Chip & Memory','IR Remote','RGB LED','I2C Scanner','Key Tester']
+];
+const designs=[
+ ['Карусель','Крупный значок и два соседних раздела.','По мотивам эскиза. Выбранный раздел всегда в центре. Для прошивки хватит двух размеров значков и мгновенного переключения без прокрутки.'],
+ ['Четыре клавиши','Все разделы и их номера на одном экране.','Сетка совпадает с текущей навигацией 2×2. После нажатия меняется только выделение. Светлая подложка и чёрный текст сохраняют контраст.'],
+ ['Пиксель','Своя пиктограмма у каждого раздела.','Каждому разделу соответствует маленький рисунок из пикселей. Четыре маски 32×32 по одному биту займут 512 байт во Flash без учёта кода.'],
+ ['Горизонт','Панель значков под названием раздела.','Пейзаж остаётся на месте. Для него достаточно нескольких ломаных и точек. При выборе меняются надпись и подсветка двух значков.'],
+ ['Список','Только текст, номера клавиш и контрастная полоса.','Самый простой вариант для отрисовки. Можно обновлять только прежнюю и новую строки через renderBands. В текущей прошивке при смене выбора обновляется вся область меню.']
+];
+let cat=2,inner=false,row=0,offset=0,shown=0,zoom=0;
+let g;
+const white='#f7faff',black='#000000';
+function rect(x,y,w,h,c,r=0){
+ g.fillStyle=c;
+ if(!r) g.fillRect(x,y,w,h);
+ else {g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+}
+function path(d,c,w=0){
+ const p=new Path2D(d);
+ if(w){g.lineJoin=g.lineCap='round';g.lineWidth=w;g.strokeStyle=c;g.stroke(p)}
+ else {g.fillStyle=c;g.fill(p)}
+}
+function circle(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill()}
+function txt(str,x,y,c=white,role='Title',align='left'){
+ const font=fonts[role],glyphs=Array.from(str,ch=>font[ch]);
+ const width=glyphs.reduce((n,a)=>n+a[2],0);
+ if(align==='right')x-=width;
+ if(align==='center')x-=width>>1;
+ y+=role==='Hero'?8:4;
+ g.fillStyle=c;
+ for(const [w,h,advance,dx,dy,map] of glyphs){
+  for(let i=0;i<w*h;i++){
+   const a=parseInt(map[i],16);
+   if(a){g.globalAlpha=(a+(a>=8))/16;g.fillRect(x+dx+i%w,y+dy+Math.floor(i/w),1,1)}
+  }
+  x+=advance;
+ }
+ g.globalAlpha=1;
+}
+function icon(id,x,y,size,c){
+ g.save();g.translate(x,y);g.scale(size/24,size/24);
+ if(id===0){
+  path('M-10 -4Q0 -13 10 -4M-6 0Q0 -5.5 6 0M-3.1 3.7Q0 1 3.1 3.7',c,2.2);
+  circle(0,7.4,1.45,c);
+ }else if(id===1){
+  path('M-6 -5.5L6 5.2L0 10.3V-10.3L6 -5.2L-6 5.5',c,2.1);
+ }else if(id===2){
+  path('M-10 10V5.8L-3.1 -1.1A6.9 6.9 0 1 1 1.1 3.1L-1.6 5.8H-4.2V8L-6.2 10Z',c,2.1);
+  circle(5.1,-5.1,1.7,c);
+ }else{
+  for(let k=0;k<8;k++){g.rotate(Math.PI/4);rect(-1.85,-10.9,3.7,4.4,c,.8)}
+  path('M8 0A8 8 0 1 0 -8 0A8 8 0 1 0 8 0M3.3 0A3.3 3.3 0 1 0 -3.3 0A3.3 3.3 0 1 0 3.3 0',c,2.1);
+ }
+ g.restore();
+}
+function logo(x,y,c){
+ path('M'+x+' '+y+'l5 -5 5 5 -5 5z',c);
+}
+function battery(x,y,c,fill=c){
+ rect(x,y-4,17,1,c);rect(x,y+3,17,1,c);
+ rect(x,y-3,1,6,c);rect(x+16,y-3,1,6,c);rect(x+18,y-2,1,4,c);
+ rect(x+2,y-2,13,4,fill);
+}
+function status(fg,accent,background,title='Krax'){
+ rect(0,0,240,16,background);
+ logo(8,8,accent);txt(title,23,8,fg);
+ txt('14:40',176,8,fg,'Micro','right');
+ txt('99',207,8,fg,'Micro','right');battery(212,8,fg,accent);
+}
+function carousel(){
+ const blue='#12a2ff',side='#7b9ab6';
+ rect(0,0,240,135,black);
+ for(let dir of [-1,1]){
+  const i=(cat+dir+4)%4,x=120+dir*83;
+  icon(i,x,51,23,side);txt(names[i],x,75,side,'Body','center');
+ }
+ icon(cat,120,43,52,blue);txt(names[cat],120,91,white,'Hero','center');
+ let x=11;
+ for(let i=0;i<4;i++){const w=cat===i?13:4;rect(x,121,w,4,cat===i?blue:'#475869',2);x+=w+5}
+ txt('Krax',126,123,white,'Micro');txt('14:40',163,123,'#c7ced9','Micro');
+ rect(200,116,27,14,'#5fe599',4);rect(228,120,2,6,'#5fe599');txt('99',213,123,black,'Title','center');
+}
+function grid(){
+ const paper='#f7f6ef',ink='#101419',warm='#ff662b';
+ rect(0,0,240,135,paper);status(ink,ink,paper);
+ for(let i=0;i<4;i++){
+  const x=6+(i%2)*116,y=21+(i>>1)*56;
+  rect(x,y,112,52,i===cat?warm:'#dedfdc',6);
+  icon(i,x+21,y+26,24,ink);txt(names[i],x+41,y+26,ink);
+  txt(String(i+1),x+104,y+9,ink,'Mono','right');
+ }
+}
+// Pixel art drawn on a 32x32 grid. Each shape can be stored in a 1-bit mask.
+function pixelArt(id,fg,bg){
+ g.save();g.translate(10,30);g.scale(3,3);
+ const box=(x,y,w,h,c=fg)=>rect(x,y,w,h,c);
+ function face(x,y){
+  box(x,y,2,3);box(x+8,y,2,3);
+  box(x+2,y+4,1,1);box(x+7,y+4,1,1);box(x+3,y+5,4,1);
+ }
+ function star(x,y){box(x-1,y,3,1);box(x,y-1,1,3)}
+ if(id===2){
+  box(5,2,20,19);box(4,3,22,17);box(6,4,18,12,bg);box(7,3,16,14,bg);
+  face(10,7);box(7,18,2,1,bg);box(18,18,5,1,bg);
+  box(7,21,16,1);box(6,23,18,1);box(5,24,1,2);box(24,24,1,2);
+  box(4,26,1,2);box(25,26,1,2);box(4,28,22,1);
+  for(let i=0;i<6;i++)box(7+3*i,25,1,1);
+  box(10,27,10,1);box(26,16,3,1);box(29,17,1,5);box(28,22,3,4);box(29,23,1,1,bg);
+  star(1,11);star(29,5);
+ }else if(id===0){
+  for(let j=0;j<3;j++){
+   const w=6-2*j,y=1+4*j;
+   box(16-w,y,2*w,2);
+   for(let d=0;d<3-j;d++){box(13-w-2*d,y+1+d,3,2);box(16+w+2*d,y+1+d,3,2)}
+  }
+  box(15,13,2,2);box(3,12,2,9);box(27,12,2,9);
+  box(3,19,26,10);box(2,20,28,8);box(4,21,24,6,bg);
+  for(let j=0;j<3;j++)box(6+j*4,23,2,2);
+  box(21,23,5,2);box(5,29,4,1);box(23,29,4,1);
+ }else if(id===1){
+  box(15,2,2,28);
+  for(let j=0;j<8;j++){
+   box(16+j,2+j,2,2);box(16+j,28-j,2,2);
+   box(15+j,15-j,2,2);box(15+j,15+j,2,2);
+   box(15-j,15-j,2,2);box(15-j,15+j,2,2);
+  }
+  for(let x of [1,28]){box(x,12,2,8);box(x===1?3:26,14,2,4)}
+  star(6,4);star(25,27);
+ }else{
+  for(let j=0;j<5;j++){
+   box(7+4*j,1,2,30);box(1,7+4*j,30,2);
+  }
+  box(4,4,24,24);box(6,6,20,20,bg);box(8,8,16,1);box(8,23,16,1);
+  face(11,13);box(22,10,2,2);
+ }
+ g.restore();
+}
+function pixel(){
+ const bg='#051e1a',ink='#83ffba',sub='#a5d7bd';
+ rect(0,0,240,135,bg);status(ink,ink,bg);
+ pixelArt(cat,ink,bg);
+ txt('0'+(cat+1)+' / 04',118,41,ink,'Mono');
+ txt(names[cat],117,64,ink,'Hero');txt(desc[cat],118,86,sub,'Body');
+ for(let i=0;i<4;i++)rect(118+i*27,104,23,3,i===cat?ink:'#295447');
+}
+function landscape(){
+ const sky='#100e29',light='#cfbaff';
+ rect(0,0,240,135,sky);status(white,light,sky);
+ for(let [x,y] of [[9,37],[16,52],[29,30],[50,39],[62,21],[70,55],[220,46],[180,25],[192,57],[228,28],[168,61],[36,58],[184,40],[57,63],[145,23],[98,22]]){
+  rect(x,y,1,1,'#e2cbff');
+ }
+ for(let [x,y] of [[26,44],[61,32],[222,57],[184,50]]){
+  rect(x-2,y,5,1,light);rect(x,y-2,1,5,light);
+ }
+ circle(204,35,9,'#ffe4be');circle(208,31,8,sky);
+ path('M0 68L16 57L38 75L51 64L69 77L85 72L103 82L140 79L154 71L166 75L184 61L192 68L208 54L240 77V97H0Z','#503c88');
+ path('M0 57L27 80L40 72L61 83L75 79L110 90H135L171 79L188 82L222 62L240 74V98H0Z','#322963');
+ path('M0 74L36 85L62 87L93 92L136 94L172 88L211 84L240 70V105H0Z','#211d46');
+ rect(0,97,240,38,'#211d46');
+}
+function horizon(){
+ const sky='#100e29',light='#cfbaff';
+ landscape();
+ txt(names[cat],120,43,white,'Hero','center');txt(desc[cat],120,63,'#dad0ff','Body','center');
+ for(let i=0;i<4;i++){
+  let x=39+i*54;
+  if(i===cat)rect(x-22,95,44,32,light,9);
+  icon(i,x,111,21,i===cat?sky:'#c1b6e2');
+ }
+}
+function list(){
+ rect(0,0,240,135,black);status(white,white,black);
+ for(let i=0;i<4;i++){
+  const y=17+i*29,on=i===cat,c=on?black:'#b8babe';
+  if(on)rect(0,y,240,29,white);
+  txt('0'+(i+1),10,y+14,c,'Mono');
+  txt(names[i],37,y+14,c,'Hero');
+  if(on)path('M202 '+(y+14)+'h24m-8 -8l8 8 -8 8',c,2.5);
+ }
+}
+const themes=[
+ [black,white,'#12a2ff','#13283c','#a0b7d0'],
+ ['#f7f6ef','#101419','#ff662b','#dedfdc','#444950'],
+ ['#051e1a','#83ffba','#83ffba','#123b31','#a5d7bd'],
+ ['#100e29',white,'#cfbaff','#28234d','#bfb8df'],
+ [black,white,white,'#212121','#b8babe']
+];
+const insideNotes=[
+ 'Один пункт в фокусе, рядом видны соседние.',
+ 'Выбор выделен оранжевой заливкой.',
+ 'Рисунок слева напоминает, какой раздел открыт.',
+ 'Пейзаж остаётся в шапке раздела.',
+ 'Номер и название читаются в одной строке.'
+];
+function usb(x,y,c){
+ g.save();g.translate(x,y);
+ path('M-3 -10H3V-4H6V4H-6V-4H-3ZM0 4V11M-3 -4H3',c,2);
+ g.restore();
+}
+function submenu(id){
+ const [bg,ink,accent,panel,sub]=themes[id],inverse=id===1?ink:bg;
+ const round=id===2||id===4?0:5;
+ rect(0,0,240,135,bg);
+ status(ink,id===1?ink:accent,bg,cat===2?'Remote PC':names[cat]);
+ const all=items[cat];
+ if(id===0){
+  if(cat===2){
+   if(row)icon(1,120,43,29,accent);else usb(120,43,accent);
+   txt(all[row],120,76,white,'Hero','center');
+   txt(all[1-row],120,107,sub,'Body','center');
+   txt('↓',78,107,sub,'Title','right');
+  }else{
+   const next=all[(row+1)%all.length],prev=all[(row+all.length-1)%all.length];
+   txt(prev,120,35,sub,'Body','center');
+   txt(all[row],120,68,white,all[row].includes('&')?'Title':'Hero','center');
+   txt(next,120,101,sub,'Body','center');
+   rect(8,59,3,18,accent,1);rect(229,59,3,18,accent,1);
+  }
+ }else if(id===2){
+  g.save();g.translate(7+1/3,17);g.scale(2/3,2/3);pixelArt(cat,ink,bg);g.restore();
+  const n=Math.min(5,all.length);
+  for(let i=0;i<n;i++){
+   const y=69-n*10+i*20,active=row===i+offset;
+   if(active)rect(89,y,145,19,ink);
+   txt(String(i+1),95,y+9,active?bg:sub,'Mono');
+   txt(all[i+offset],110,y+9,active?bg:ink,active?'Title':'Body');
+  }
+ }else if(id===3){
+  path('M0 24L30 17L45 22L83 11L111 22L145 14L160 20L184 10L189 13L201 8L223 16L240 12V30H0Z','#503c88');
+  path('M0 22L57 26L76 20L112 24L152 19L173 22L189 17L213 21L240 15V30H0Z','#322963');
+  for(let x of [68,104,121,152,176,229])rect(x,3+x%9,1,1,ink);
+  circle(217,10,7,'#ffe4be');circle(220,7,6,bg);
+  txt(cat===2?'Remote PC':names[cat],9,10,ink);
+  const n=Math.min(5,all.length);
+  for(let i=0;i<n;i++){
+   const y=76-n*9+i*18,active=row===i+offset;
+   if(active)rect(6,y,228,17,accent,8);
+   txt(String(i+1),15,y+8,active?bg:sub,'Mono');
+   txt(all[i+offset],120,y+8,active?bg:ink,active?'Title':'Body','center');
+  }
+ }else if(cat===2&&id===1){
+  for(let i=0;i<2;i++){
+   const x=7+116*i,active=row===i,c=active?inverse:ink;
+   rect(x,28,110,81,active?accent:panel,round);
+   txt(String(i+1),x+9,38,c,'Mono');
+   if(i===1)icon(1,x+55,52,25,c);
+   else usb(x+55,52,c);
+   txt(all[i],x+55,79,c,'Title','center');
+   txt(i?'Krax-Remote':'Wire · pair BT',x+55,96,active?inverse:sub,'Micro','center');
+  }
+ }else{
+  const n=Math.min(5,all.length),h=n===5?20:n===4?24:n===3?29:36,base=69-Math.floor(h*n/2);
+  for(let i=0;i<n;i++){
+   const j=i+offset,y=base+i*h,active=j===row,c=active?inverse:ink;
+   if(active)rect(6,y,224,h-1,accent,round);
+   txt(String(i+1),14,y+(h>>1),active?inverse:sub,'Mono');
+   txt(all[j],32,y+(h>>1),c,cat===2?'Hero':active?'Title':'Body');
+   if(active)txt('→',220,y+(h>>1),c,'Title','right');
+  }
+  if(n<all.length){
+   rect(234,base,2,n*h,panel);
+   rect(234,base+Math.floor(offset*100/all.length),2,Math.floor(500/all.length),id===1?ink:accent);
+  }
+ }
+ txt('Esc  Back',8,128,sub,'Micro');
+ txt((row+1)+' / '+all.length,231,128,sub,'Mono','right');
+}
+const screens=[carousel,grid,pixel,horizon,list];
+function paint(canvas,id){
+ g=canvas.getContext('2d',{willReadFrequently:true});
+ if(inner)submenu(id);else screens[id]();
+ // Reduce to the panel's RGB565 colour depth.
+ const img=g.getImageData(0,0,240,135),a=img.data;
+ for(let i=0;i<a.length;i+=4){
+  a[i]=(a[i]&248)|(a[i]>>5);a[i+1]=(a[i+1]&252)|(a[i+1]>>6);a[i+2]=(a[i+2]&248)|(a[i+2]>>5);
+ }
+ g.putImageData(img,0,0);
+ canvas.setAttribute('aria-label',designs[id][0]+' · '+names[cat]+(inner?' · '+items[cat][row]:''));
+}
+const dialog=$('dialog'),cards=[];
+for(const [id,[title,caption]] of designs.entries()){
+ const b=document.createElement('button');
+ b.className='concept';
+ b.innerHTML='<span class="head"><span><span class="id">0'+(id+1)+'</span>'+title+'</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 9V3H9M11 3H17V9M17 11V17H11M9 17H3V11"/></svg></span><canvas width="240" height="135"></canvas><span class="note">'+caption+'</span>';
+ $('main').insertBefore(b,$('.controls'));cards.push(b.querySelector('canvas'));
+ b.onclick=()=>{shown=id;dialog.showModal();redraw()};
+}
+function redraw(){
+ cards.forEach(paint);
+ cards.forEach((canvas,i)=>canvas.nextElementSibling.textContent=inner?insideNotes[i]:designs[i][1]);
+ $('#home').setAttribute('aria-pressed',!inner);
+ $('#inside').setAttribute('aria-pressed',inner);
+ $('#state').textContent=names[cat]+(inner?' / '+(row+1):'');
+ document.querySelectorAll('.keys').forEach(el=>{
+  el.querySelectorAll('button').forEach((b,i)=>{
+   if(i<4)b.classList.toggle('on',i===cat);
+   if(i===7)b.disabled=inner;
+  });
+ });
+ if(!dialog.open)return;
+ $('#heading').textContent='0'+(shown+1)+'  /  '+designs[shown][0];
+ $('#detail').textContent=designs[shown][2];
+ $('#legend').textContent=inner?'Стрелки выбирают пункт. Esc возвращает на главную. Запуск отключён.':'Клавиши 1–4 выбирают раздел для сравнения. Enter открывает его.';
+ $('#big').style.setProperty('--width',zoom?zoom*240+'px':'min(100%,720px)');
+ document.querySelectorAll('.zoom button').forEach((b,i)=>b.setAttribute('aria-pressed',zoom===i));
+ paint($('#big'),shown);
+ $('#save').href=$('#big').toDataURL();
+ $('#save').download='Krax-0'+(shown+1)+'-'+names[cat]+(inner?'-'+(row+1):'')+'.png';
+}
+function navigate(k){
+ if(/^[1234]$/.test(k)){
+  cat=Number(k)-1;row=offset=0;
+ }else if(k==='Escape'){
+  if(inner)inner=false;else if(dialog.open)dialog.close();
+ }else if(k==='Enter'){
+  if(!inner){inner=true;row=offset=0}
+ }else{
+  const dir=k==='ArrowLeft'||k==='ArrowUp'?-1:1;
+  if(!inner){
+   const vertical=k==='ArrowUp'||k==='ArrowDown';
+   cat=(cat+4+dir*(vertical&&dialog.open&&shown===1?2:1))%4;
+  }else{
+   const n=items[cat].length;
+   row=(row+n+dir)%n;offset=Math.max(0,Math.min(row,Math.max(offset,row-4)));
+  }
+ }
+ redraw();
+}
+for(const el of document.querySelectorAll('.keys')){
+ ['1','2','3','4','Escape','ArrowLeft','ArrowRight','Enter'].forEach((key,i)=>{
+  const b=document.createElement('button');
+  b.innerHTML=i<4?'<b>'+key+'</b>'+names[i]:['Esc','←','→','Enter'][i-4];
+  if(i===5||i===6)b.className='arrow';
+  if(i===7)b.className='enter';
+  b.onclick=()=>navigate(key);
+  el.append(b);
+ });
+}
+$('#home').onclick=()=>{inner=false;redraw()};
+$('#inside').onclick=()=>navigate('Enter');
+$('.close').onclick=()=>dialog.close();
+$('#prev').onclick=()=>{shown=(shown+4)%5;redraw()};
+$('#next').onclick=()=>{shown=(shown+1)%5;redraw()};
+dialog.addEventListener('click',e=>{
+ const r=dialog.getBoundingClientRect();
+ if(e.target===dialog&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))dialog.close();
+});
+dialog.addEventListener('cancel',e=>{e.preventDefault();navigate('Escape')});
+document.querySelectorAll('.zoom button').forEach((b,i)=>b.onclick=()=>{zoom=i;redraw()});
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return;
+ const k=({',':'ArrowLeft','/':'ArrowRight',';':'ArrowUp','.':'ArrowDown'})[e.key]||e.key;
+ if(k==='Enter'&&e.target.matches('button:focus-visible,a:focus-visible')&&e.target!==$('.close')&&!e.target.closest('.keys'))return;
+ if(['1','2','3','4','Enter','Escape','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(k)){
+  e.preventDefault();navigate(k);
+ }
+});
+redraw();
+</script>
+</html>
