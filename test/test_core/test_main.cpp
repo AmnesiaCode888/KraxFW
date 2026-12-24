@@ -1,0 +1,594 @@
+#include "core/NavModel.hpp"
+#include "core/DeviceClassifier.hpp"
+#include "core/FinderModel.hpp"
+#include "core/LanModel.hpp"
+#include "core/HomeModel.hpp"
+#include "core/HwReq.hpp"
+#include "core/IrModel.hpp"
+#include "core/Config.hpp"
+#include "core/PowerMath.hpp"
+#include "core/RingBuffer.hpp"
+#include "core/WifiModel.hpp"
+#include "core/RemoteModel.hpp"
+#include "core/HackShow.hpp"
+#include <cassert>
+#include <initializer_list>
+#include <cstdint>
+#include <cstdio>
+
+using namespace krax;
+
+static void testRingBuffer() {
+    RingBuffer<uint16_t, 4> rb; // usable capacity = 3
+    assert(rb.empty());
+    assert(rb.capacity() == 3);
+
+    assert(rb.push(10));
+    assert(rb.push(20));
+    assert(rb.push(30));
+    assert(rb.full());
+    assert(!rb.push(40));
+    assert(rb.dropped() == 1);
+
+    uint16_t v = 0;
+    assert(rb.pop(v) && v == 10);
+    assert(rb.pop(v) && v == 20);
+    assert(rb.push(50));
+    assert(rb.pop(v) && v == 30);
+    assert(rb.pop(v) && v == 50);
+    assert(rb.empty());
+
+    rb.pushOverwrite(1);
+    rb.pushOverwrite(2);
+    rb.pushOverwrite(3);
+    rb.pushOverwrite(4); // drops 1
+    assert(rb.pop(v) && v == 2);
+}
+
+static void testPowerMath() {
+    assert(power_math::mvToPercent(3000) == 0);
+    assert(power_math::mvToPercent(3270) == 0);
+    assert(power_math::mvToPercent(3800) == 50);
+    assert(power_math::mvToPercent(4200) == 100);
+    assert(power_math::mvToPercent(4350) == 100);
+
+    // Monotonicity across whole LiPo curve
+    uint8_t prev = 0;
+    for (uint16_t mv = 3200; mv <= 4250; mv += 10) {
+        const uint8_t pct = power_math::mvToPercent(mv);
+        assert(pct >= prev);
+        prev = pct;
+    }
+
+    const uint16_t samples[] = {1000, 3800, 3805, 3795, 3800, 5000};
+    const uint16_t tm = power_math::trimmedMean(samples, 6);
+    assert(tm == 3800);
+
+    power_math::EmaFilter<3> ema;
+    assert(ema.update(3800) == 3800);
+    const uint16_t next = ema.update(4000);
+    assert(next > 3800 && next < 4000);
+
+    assert(power_math::estimatePowerState(4190, 0, 1) == PowerState::UsbOrFull);
+    assert(power_math::estimatePowerState(3850, 25, 5) == PowerState::Charging);
+    assert(power_math::estimatePowerState(3850, -15, 5) == PowerState::Discharging);
+}
+
+static void testNavModel() {
+    ListWindow w{};
+    w.configure(6, 3);
+    assert(w.selected == 0 && w.scrollOffset == 0);
+
+    assert(w.move(1));  // 1
+    assert(w.move(1));  // 2
+    assert(w.scrollOffset == 0);
+    assert(w.move(1));  // 3 -> scroll becomes 1
+    assert(w.selected == 3 && w.scrollOffset == 1);
+    assert(w.move(1));  // 4 -> scroll 2
+    assert(w.move(1));  // 5 -> scroll 3
+    assert(w.move(1));  // wrap -> 0, scroll 0
+    assert(w.selected == 0 && w.scrollOffset == 0);
+
+    NavStack<4> stack;
+    assert(stack.push({ScreenKind::Home, 0, 0}));
+    assert(stack.push({ScreenKind::Category, 6, 1}));
+    assert(stack.depth() == 2);
+    NavEntry e{};
+    assert(stack.pop(e) && e.kind == ScreenKind::Category && e.index == 6);
+    assert(stack.depth() == 1);
+
+    // 2x2 GridNav (Home Bento)
+    GridNav g2;
+    g2.configure(2, 4, 0);
+    assert(g2.move(1, 0) && g2.selected == 1);
+    assert(g2.move(0, 1) && g2.selected == 3);
+    assert(g2.move(1, 0) && g2.selected == 0);   // horizontal wrap
+    assert(g2.move(0, -1) && g2.selected == 2);  // vertical wrap up
+    assert(g2.move(0, 1) && g2.selected == 0);   // vertical wrap down
+
+    // 4x2 GridNav (Remote Action Deck)
+    GridNav g4;
+    g4.configure(4, 8, 6);
+    assert(g4.move(0, 1) && g4.selected == 2);
+    assert(g4.move(0, -1) && g4.selected == 6);
+    assert(g4.select(7) && g4.selected == 7);
+    assert(!g4.select(7));
+    assert(g4.move(1, 0) && g4.selected == 0);
+    assert(g4.move(-1, 0) && g4.selected == 7);
+}
+
+static void testHome() {
+    HomeModel h;
+    assert(h.style() == 0 && !h.expanded() && h.selected() == 0 && h.scrollOffset() == 0 && !h.due(500));
+    // Scroll down through all 6 items in Krax list (5 visible rows)
+    for (int i = 1; i < 6; ++i) {
+        assert(!h.input({KeyCode::Down}, 500 + i));
+        assert(h.selected() == i);
+        h.take(500 + i, false);
+    }
+    assert(h.scrollOffset() == 1); // 6th item scrolled into view
+    // Down past last item reveals the balanced 2x3 grid
+    assert(!h.input({KeyCode::Down}, 520) && h.expanded());
+    assert(!h.input({KeyCode::Down, KeyEventType::Repeat}, 521));
+    uint8_t edge = 0;
+    for (unsigned i = 1; i <= 7; ++i) {
+        auto t = 520 + i * 16;
+        assert(h.due(t));
+        auto c = h.take(t, false);
+        assert(!c.selectionOnly && c.from == edge && c.to > edge);
+        edge = c.to;
+    }
+    assert(edge == 106 && !h.due(10000));
+    // Back returns to Krax list; direct '6' opens Add-ons
+    h.input({KeyCode::Back}, 10010);
+    assert(!h.expanded());
+    assert(h.input({KeyCode::Char, KeyEventType::Press, '6'}, 10020));
+    assert(kCategories[h.selected()].id == Category::Addons);
+
+    // Cycle all 4 interface styles and verify scrolling
+    for (uint8_t s = 0; s < HomeModel::kStyleCount; ++s) {
+        h.setStyle(s);
+        assert(h.style() == s && !h.expanded());
+        h.restore(0);
+        assert(h.scrollOffset() == 0);
+        if (s == 3) {
+            // Orbit: Down opens scrollable drawer list
+            assert(!h.input({KeyCode::Down}, 20000) && h.expanded());
+            h.input({KeyCode::Back}, 20010);
+            assert(!h.expanded());
+        } else {
+            // Scroll to item 5 and ensure scroll offset advances
+            for (int i = 0; i < 5; ++i) h.input({KeyCode::Down}, 20000 + i);
+            assert(h.selected() == 5 && h.scrollOffset() >= 1);
+        }
+    }
+
+    // Config validation & Schema 4 homeStyle bounds
+    AppConfig config;
+    config.themeIndex = 5;
+    config.homeStyle = 3;
+    config.sanitize();
+    assert(config.themeIndex == 5 && config.homeStyle == 3 && config.version == 4);
+    config.themeIndex = 6;
+    config.homeStyle = 99;
+    config.sanitize();
+    assert(config.themeIndex == 0 && config.homeStyle == 0);
+    assert(sizeof(AppConfig) == 20);
+
+    // Hardware specs populated for every add-on/onboard requirement
+    for (size_t i = 0; i < sizeof(kHwSpecs) / sizeof(kHwSpecs[0]); ++i) {
+        const auto& spec = kHwSpecs[i];
+        assert(spec.title && spec.title[0] && spec.component && spec.component[0]);
+        assert(spec.busPins && spec.busPins[0] && spec.missingHint && spec.missingHint[0]);
+    }
+}
+
+static void testWifi() {
+    assert(wifi::elapsed(99, 102) == 0);
+    assert(wifi::elapsed(10, 0xfffffffau) == 16);
+    assert(wifi::elapsed(12200, 200) == 12000);
+    wifi::ChannelMap map;
+    map.add(0);
+    map.add(14);
+    assert(map.total == 0 && map.suggestion() == 0);
+    for (int i = 0; i < 300; ++i) map.add(1);
+    map.add(11);
+    assert(map.highest == 300 && map.total == 301 && map.suggestion() == 6);
+    map.add(5);
+    assert(map.suggestion() == 6);
+    map.add(6);
+    assert(map.suggestion() == 11);
+
+    wifi::SignalHistory h;
+    assert(h.latest() == h.gap);
+    h.push(-38);
+    h.push(h.gap);
+    assert(h.latest() == h.gap && h.peak == -38);
+    for (int i = 0; i < h.capacity; ++i) h.push(static_cast<int8_t>(-50 - i));
+    assert(h.size == 28 && h.samples[0] == -50 && h.latest() == -77 && h.peak == -38);
+    h = {};
+    assert(!h.size && h.peak == h.gap);
+    char buf[16];
+    wifi::formatPower(buf, sizeof(buf), -1);
+    assert(strcmp(buf, "-0.25 dBm") == 0);
+    wifi::formatPower(buf, sizeof(buf), 78);
+    assert(strcmp(buf, "19.50 dBm") == 0);
+}
+
+static void testRemote() {
+    using namespace remote;
+    AppConfig cfg;
+    cfg.remoteProfile = cfg.pointerSpeed = 255;
+    cfg.sanitize();
+    assert(cfg.remoteProfile == 0 && cfg.pointerSpeed == 1);
+
+    uint8_t expected = 0;
+    for (auto page : {Page::Media, Page::Slides, Page::Web, Page::Edit, Page::Desktop}) {
+        for (uint8_t i = 0; i < 8; ++i) {
+            const auto id = actionId(page, i, cfg);
+            ++expected;
+            assert(id == expected);
+            for (int os = 0; os < 3; ++os) {
+                const auto k = lookup(id).shortcut(os);
+                assert(k.label && k.label[0] && (k.key || k.mods));
+            }
+        }
+    }
+    assert(expected == 40);
+    for (int i = 0; i < 8; ++i) {
+        assert(actionId(Page::Pc, i, cfg) == 0);
+        assert(actionId(Page::Companion, i, cfg) == 0);
+        for (int os = 0; os < 3; ++os) {
+            const auto shortcut = nativeTools[i].shortcut(os);
+            assert(shortcut.label && (shortcut.key || shortcut.mods));
+            assert(shortcut.key != 0x28); // No Enter
+            assert(shortcut.mods != deskMods);
+            if (i == 7) assert(shortcut.key == 0x2c && shortcut.mods == (os == 1 ? ctrl : gui));
+        }
+        const auto k = pcTools[i].pc;
+        if (i == 4) assert(k.mods == (ctrl | shift) && k.key == 0x29);
+        else if (i == 7) assert(!k.mods && !k.key);
+        else assert(k.mods == deskMods && k.key == 0x1e + i);
+    }
+    assert(actionId(Page::Hub, 1, cfg) == 0 && actionId(Page::Classic, 3, cfg) == 0);
+    assert(hubPages[7] == Page::Hack);
+    for (int i = 0; i < 8; ++i) {
+        assert(actionId(Page::Hack, i, cfg) == 0);
+        const auto& tool = hackTools[i];
+        assert(tool.name && tool.name[0] && tool.label && tool.label[0]);
+        if (i == 7) {
+            assert(!tool.cmd && !tool.fullscreen);
+        } else {
+            assert(tool.cmd && tool.cmd[0]);
+            size_t len = 0;
+            for (; tool.cmd[len]; ++len) {
+                assert(static_cast<unsigned char>(tool.cmd[len]) >= 32 &&
+                       static_cast<unsigned char>(tool.cmd[len]) <= 126);
+            }
+            assert(len < 259); // Fits Windows Win+R Run dialog limit
+        }
+    }
+    for (int i = 0; i < 8; ++i) {
+        assert(actionId(Page::Prank, i, cfg) == 0);
+        const auto& tool = prankTools[i];
+        assert(tool.name && tool.name[0] && tool.label && tool.label[0]);
+        if (i == 7) {
+            assert(!tool.cmd && !tool.fullscreen);
+        } else {
+            assert(tool.cmd && tool.cmd[0]);
+            size_t len = 0;
+            for (; tool.cmd[len]; ++len) {
+                assert(static_cast<unsigned char>(tool.cmd[len]) >= 32 &&
+                       static_cast<unsigned char>(tool.cmd[len]) <= 126);
+            }
+            assert(len < 259);
+        }
+    }
+    assert(actionId(Page::Desktop, 8, cfg) == 0);
+    assert(lookup(actionId(Page::Media, 0, cfg)).pc.key == 0xcd);
+    const auto copy = lookup(actionId(Page::Edit, 0, cfg));
+    assert(copy.shortcut(1).mods == gui && copy.shortcut(2).mods == ctrl);
+    assert(togglePin(cfg, 0) == Pin::Invalid);
+    cfg.favorites[0] = 255;
+    assert(!actionId(Page::Favorites, 0, cfg));
+    for (int i = 1; i <= 8; ++i) assert(togglePin(cfg, i) == Pin::Added);
+    assert(togglePin(cfg, 9) == Pin::Full);
+    assert(togglePin(cfg, 2) == Pin::Removed && !pinned(cfg, 2));
+    assert(actionId(Page::Favorites, 2, cfg) == 3);
+    assert(togglePin(cfg, 40) == Pin::Added && actionId(Page::Favorites, 1, cfg) == 40);
+
+    Motion mouse;
+    const auto start = 0xffffffc0u;
+    assert(mouse.input({KeyCode::Char, KeyEventType::Press, 'W'}, start));
+    assert(mouse.y == -1 && !mouse.due(start + 129) && mouse.due(start + 130));
+    assert(mouse.step(0, start) == 1 && mouse.step(2, start + 905) == 27);
+    mouse.input({KeyCode::Right}, start + 200);
+    assert(mouse.x == 1 && mouse.y == -1);
+    mouse.input({KeyCode::Up, KeyEventType::Release}, start + 205);
+    assert(mouse.x == 1 && mouse.y == 0);
+    mouse.input({KeyCode::Right, KeyEventType::Repeat}, start + 650);
+    assert(mouse.due(start + 800));
+    assert(!mouse.due(start + 1201) && mouse.x == 0);
+    mouse.input({KeyCode::Right, KeyEventType::Repeat}, start + 1300);
+    assert(!mouse.due(start + 1350));
+}
+
+static void testSignals() {
+    HomeModel h;
+    const KeyEvent five{KeyCode::Char, KeyEventType::Press, '5'};
+    assert(h.input(five, 0) && kCategories[h.selected()].id == Category::Signals);
+    assert(!h.input({KeyCode::Char, KeyEventType::Repeat, '5'}, 1));
+    h.input({KeyCode::Right}, 2);
+    assert(h.selected() == 5 && kCategories[h.selected()].id == Category::Addons);
+    h.input({KeyCode::Right}, 2);
+    assert(h.selected() == 0);
+    h.restore(3);
+    h.input({KeyCode::Down}, 3);
+    h.input({KeyCode::Down}, 4);
+    assert(!h.expanded() && h.selected() == 5);
+    h.input({KeyCode::Down}, 5);
+    assert(h.expanded() && h.selected() == 5);
+    h.input({KeyCode::Up}, 6);
+    assert(h.selected() == 3);
+    assert(h.input(five, 7) && h.selected() == 4);
+    assert(!h.input({KeyCode::Char, KeyEventType::Press, '7'}, 8));
+    h.restore(4);
+    assert(h.selected() == 4 && h.expanded());
+
+    using namespace ir;
+    Sweep s;
+    assert(!s.due(123) && s.count() == 59);
+    s.start(0xfffffff0u);
+    assert(s.due(0xfffffff0u));
+    for (int i = 0; i < s.count(); ++i) {
+        const auto code = s.at(i);
+        assert(s.running && s.sent == i);
+        for (int j = 0; j < i; ++j) {
+            assert(code.protocol != s.at(j).protocol || code.address != s.at(j).address);
+        }
+        size_t n = 0;
+        uint32_t us = 0, bits = 0;
+        assert(encode(code, false, [&](bool a, uint16_t x, bool b, uint16_t y) {
+            assert(a != b && x && x < 32768 && y && y < 32768);
+            if (code.protocol == Protocol::Sony) {
+                if (n % 13 == 0) assert(x == 2400 && us == n / 13 * 45000);
+                else if (x == 1200) bits |= 1u << (n % 13 - 1);
+            } else if (code.protocol == Protocol::Rc5) {
+                assert(x == 889 && y == 889);
+                bits = (bits << 1) | static_cast<uint32_t>(b);
+            } else {
+                if (!n) assert(x == (code.protocol == Protocol::Samsung ? 4500 : 9000));
+                else if (n <= 32 && y == 1690) bits |= 1u << (n - 1);
+            }
+            ++n;
+            us += x + y;
+        }));
+        assert(n <= kMaxItems);
+        if (i == 0) assert(n == 34 && bits == 0x67980707u);
+        if (i == 1) assert(n == 34 && bits == 0x3AC5FB04u);
+        if (i == 2) assert(n == 39 && bits == 0xAF);
+        if (i == 3) assert(n == 34 && bits == 0x807FBF40u);
+        if (i == 4) assert(n == 14 && bits == 0x300C);
+        if (i == 5) assert(n == 34 && bits == 0xE31CDF00u);
+        const uint32_t now = 0xfffffff0u + i * 200u;
+        s.delivered(now);
+        assert(!s.due(now + 89) && s.due(now + 90) == (i + 1 < s.count()));
+    }
+    assert(!s.running && s.sent == s.count());
+    s.mode = Sweep::Mode::OffOnly;
+    s.start(10);
+    assert(s.sent == 0 && s.count() == 4 && s.at(1).command == 0xC5);
+    s.mode = Sweep::Mode::Fallback;
+    assert(s.count() == 4 && s.at(1).command == 8);
+    assert(!encode({Protocol::Sony, 32, 0}, false, [](auto...){ assert(false); }));
+
+    // Universal TV Burst: Vol+/Vol-/Mute/CH+/CH- cover Big 5 + Flipper tv.ir; Power/Mute never double-toggle.
+    Burst b;
+    b.start(1, 100, 2); // Vol + x2
+    assert(b.count() == (sizeof(kAllVolUp) / sizeof(Code)) * 2);
+    assert(b.at(0).protocol == Protocol::Samsung && b.at(0).command == 0x07);
+    assert(b.at(1).protocol == Protocol::Nec && b.at(1).address == 0x04 && b.at(1).command == 0x02);
+    assert(b.at(2).protocol == Protocol::Sony && b.at(2).command == 0x12);
+    assert(b.at(4).protocol == Protocol::Rc5 && b.at(4).address == 0 && b.at(4).command == 0x10);
+    b.start(0, 100, 2); // Power ignores repeat=2
+    assert(b.count() == kTvCount + sizeof(kOtherPower) / sizeof(Code));
+    b.start(3, 100, 2); // Mute ignores repeat=2
+    assert(b.count() == sizeof(kAllMute) / sizeof(Code));
+    b.start(6, 100, 2); // Discrete Off only (4 codes)
+    assert(b.count() == 4);
+    for (uint8_t k = 0; k < 8; ++k) {
+        b.start(k, 0, 1);
+        for (uint8_t i = 0; i < b.count(); ++i) {
+            assert(encode(b.at(i), false, [](bool a, uint16_t x, bool b2, uint16_t y) {
+                assert(a != b2 && x && y);
+            }));
+        }
+    }
+    // Opposite CH+ / CH- must not collide on Samsung or Sony.
+    for (auto c : kAllChUp) {
+        assert(!(c.protocol == Protocol::Samsung && c.address == 7 && c.command == 0x10));
+        assert(!(c.protocol == Protocol::Sony && c.address == 1 && c.command == 0x11));
+    }
+    for (auto c : kAllChDown) {
+        assert(!(c.protocol == Protocol::Samsung && c.address == 7 && c.command == 0x12));
+        assert(!(c.protocol == Protocol::Sony && c.address == 1 && c.command == 0x10));
+    }
+}
+
+static void testHackShow() {
+    using Show = remote::HackShow;
+    Show show;
+    assert(show.state == Show::State::Menu && !show.browser);
+    show.play(4, 0);
+    assert(show.state == Show::State::Menu);
+    for (uint8_t i = 0; i < 4; ++i) {
+        const auto start = 0xfffffff0u;
+        show.play(i, start);
+        assert(show.scene == i && show.percent() == 0);
+        assert(!show.update(start + 20));
+        assert(show.update(start + 4000) && show.percent() == 50);
+        show.pause(start + 4000);
+        assert(!show.update(start + 12000) && show.percent() == 50);
+        show.pause(start + 12000);
+        assert(show.update(start + 16000) && show.percent() == 100);
+        assert(show.state == Show::State::Done && !show.update(start + 20000));
+    }
+}
+
+static void testDeviceFinderCore() {
+    using namespace classifier;
+
+    // 1. Apple Continuity AirPods Pro 2 (0x004C, type 0x07, model 0x1420)
+    {
+        const uint8_t mfg[] = {0x07, 0x19, 0x01, 0x14, 0x20};
+        DeviceSignals s{};
+        s.macValid = true;
+        s.mac[0] = 0x5E; // random LAA MAC
+        s.randomMac = true;
+        s.hasMfg = true;
+        s.mfgId = 0x004C;
+        s.mfgData = mfg;
+        s.mfgLen = sizeof(mfg);
+        const auto id = classify(s);
+        assert(id.kind == DeviceKind::Audio);
+        assert(strcmp(id.vendor, "Apple") == 0);
+        assert(strcmp(id.modelHint, "AirPods Pro 2") == 0);
+        assert(strcmp(id.reason, "Apple 0x07") == 0);
+        assert(id.confidence >= 90);
+    }
+
+    // 2. Apple AirTag / Find My (type 0x12)
+    {
+        const uint8_t mfg[] = {0x12, 0x19, 0x00};
+        DeviceSignals s{};
+        s.hasMfg = true;
+        s.mfgId = 0x004C;
+        s.mfgData = mfg;
+        s.mfgLen = sizeof(mfg);
+        const auto id = classify(s);
+        assert(id.kind == DeviceKind::Tracker);
+        assert(strcmp(id.modelHint, "AirTag / Find My") == 0);
+    }
+
+    // 3. Google Fast Pair UUID (0xFE2C)
+    {
+        const uint16_t uuids[] = {0xFE2C};
+        DeviceSignals s{};
+        s.svcUuids16 = uuids;
+        s.svcUuidCount = 1;
+        const auto id = classify(s);
+        assert(id.kind == DeviceKind::Audio);
+        assert(strcmp(id.vendor, "Google") == 0);
+    }
+
+    // 4. Wi-Fi LAN iPhone detected via TCP port 62078 even with randomized MAC
+    {
+        DeviceSignals s{};
+        s.macValid = true;
+        s.mac[0] = 0xDA; // LAA bit set
+        s.portMask = LanPort::AppleMob;
+        const auto id = classify(s);
+        assert(id.kind == DeviceKind::Phone);
+        assert(strcmp(id.vendor, "Apple") == 0);
+        assert(strcmp(id.reason, "Port 62078") == 0);
+    }
+
+    // 5. Printer via mDNS IPP + HP OUI boosts confidence
+    {
+        DeviceSignals s{};
+        s.macValid = true;
+        s.mac[0] = 0x94; s.mac[1] = 0x57; s.mac[2] = 0xA5;
+        s.mdnsMask = MdnsSvc::Ipp;
+        const auto id = classify(s);
+        assert(id.kind == DeviceKind::Printer);
+        assert(strcmp(id.vendor, "HP") == 0);
+        assert(id.confidence >= 90);
+    }
+
+    // 6. Camera via RTSP 554 + SSDP header parse
+    {
+        const char* ssdp =
+            "HTTP/1.1 200 OK\r\n"
+            "SERVER: Linux/3.10 UPnP/1.0 Hikvision/1.0\r\n"
+            "ST: upnp:rootdevice\r\n\r\n";
+        char srv[64]{};
+        assert(lan::extractHeaderValue(ssdp, "SERVER", srv, sizeof(srv)));
+        DeviceSignals s{};
+        s.extraText = srv;
+        s.portMask = LanPort::Rtsp;
+        const auto id = classify(s);
+        assert(id.kind == DeviceKind::Camera);
+        assert(strcmp(id.vendor, "Hikvision") == 0);
+    }
+
+    // 7. Randomized MAC without extra signals stays Unknown with explicit LAA reason
+    {
+        DeviceSignals s{};
+        s.macValid = true;
+        s.mac[0] = 0x02; s.mac[1] = 0x03; s.mac[2] = 0x93; // LAA bit overrides Apple OUI
+        const auto id = classify(s);
+        assert(id.kind == DeviceKind::Unknown);
+        assert(strcmp(id.reason, "MAC LAA/RND") == 0);
+    }
+
+    // 8. FinderTracker proximity math + Geiger beep schedule
+    {
+        FinderTracker tr;
+        tr.reset();
+        assert(tr.isStale(1000));
+        tr.push(-85, 1000);
+        assert(!tr.isStale(1500));
+        assert(FinderTracker::beepIntervalMs(-40) < FinderTracker::beepIntervalMs(-85));
+        assert(FinderTracker::beepFreqHz(-40) > FinderTracker::beepFreqHz(-85));
+
+        uint16_t freq = 0, dur = 0;
+        assert(tr.pollBeep(1500, true, freq, dur));
+        assert(freq >= 520 && freq <= 1860 && dur > 0);
+        assert(!tr.pollBeep(1550, true, freq, dur));
+        assert(!tr.pollBeep(6000, true, freq, dur)); // stale > 3.5s
+
+        // Trend & radar distance helpers
+        tr.reset();
+        tr.push(-80, 1000);
+        tr.push(-78, 1100);
+        tr.push(-76, 1200);
+        tr.push(-65, 1300);
+        tr.push(-62, 1400);
+        tr.push(-60, 1500);
+        assert(tr.trendDelta() > 0 && tr.trend(1600) == SignalTrend::Closer);
+        tr.push(-45, 1700);
+        tr.push(-44, 1720);
+        tr.push(-44, 1740);
+        assert(tr.trend(1750) == SignalTrend::Here);
+        char distBuf[12]{};
+        FinderTracker::formatDistance(-55, distBuf, sizeof(distBuf));
+        assert(strcmp(distBuf, "~1.5m") == 0);
+        const uint8_t macA[6] = {1, 2, 3, 4, 5, 6};
+        assert(FinderTracker::angleForMac(macA) == FinderTracker::angleForMac(macA));
+        assert(FinderTracker::angleForMac(macA) < 360);
+        assert(FinderTracker::radiusForRssi(-35, 40) < FinderTracker::radiusForRssi(-90, 40));
+    }
+
+    // 9. Format helpers
+    {
+        char buf[32]{};
+        formatPortMask(LanPort::Ssh | LanPort::Rtsp, buf, sizeof(buf));
+        assert(strcmp(buf, "22 554") == 0);
+        formatMdnsMask(MdnsSvc::AirPlay | MdnsSvc::Ipp, buf, sizeof(buf));
+        assert(strcmp(buf, "AirPlay IPP") == 0);
+    }
+}
+
+int main() {
+    testDeviceFinderCore();
+    testHackShow();
+    testSignals();
+    testRemote();
+    testWifi();
+    testHome();
+    testRingBuffer();
+    testPowerMath();
+    testNavModel();
+    printf("ALL CORE TESTS PASSED\n");
+    return 0;
+}
