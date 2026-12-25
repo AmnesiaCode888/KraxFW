@@ -74,7 +74,7 @@ static void testProbeSniffer() {
         table.add(out, 300 + i);
     }
     assert(table.count() == probe::ProbeTable::kMaxDevices);
-    assert(table.dropped() == 3);
+    assert(table.dropped() == 5);
 }
 
 static void testRingBuffer() {

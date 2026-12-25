@@ -16,7 +16,7 @@ struct Frame {
 
 // Passive Probe Request only. Returns false for every non-probe/truncated frame.
 inline bool parseProbeRequest(const uint8_t* frame, size_t len, int8_t rssi, Frame& out) {
-    if (!frame || len < 36 || frame[0] != 0x40 || frame[1] != 0x00) return false;
+    if (!frame || len < 24 || frame[0] != 0x40 || frame[1] != 0x00) return false;
     for (uint8_t i = 0; i < 6; ++i) out.mac[i] = frame[10 + i];
     out.rssi = rssi;
     out.hasSsid = false;
