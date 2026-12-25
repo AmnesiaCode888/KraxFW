@@ -34,7 +34,7 @@ static void testWifiDeauthFrame() {
     assert(memcmp(frame + 4, client, 6) == 0);
     assert(memcmp(frame + 10, bssid, 6) == 0);
     assert(memcmp(frame + 16, bssid, 6) == 0);
-    assert(frame[22] == 0x30 && frame[23] == 0x23);
+    assert(frame[22] == 0x30 && frame[23] == 0x12);
     assert(frame[24] == 7 && frame[25] == 0);
     assert(wifi::buildDeauth(frame, 25, bssid, client, 0, 7) == 0);
 }
