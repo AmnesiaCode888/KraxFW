@@ -1,6 +1,6 @@
 # KraxFW — M5Stack Cardputer-Adv
 
-[![Release](https://img.shields.io/badge/release-v0.2-0088ff?style=flat-square)](https://github.com/AmnesiaCode888/KraxFW/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.2-0088ff?style=flat-square)](https://github.com/Kraxapp/KraxFW/releases/latest)
 [![Platform](https://img.shields.io/badge/MCU-ESP32--S3FN8%20(8MB%20Flash)-222?style=flat-square)](https://docs.m5stack.com/en/core/Cardputer-Adv)
 [![Web Flasher](https://img.shields.io/badge/krax.app-Web%20Flasher%20%26%20Docs-22cc88?style=flat-square)](https://krax.app/flash)
 [![License](https://img.shields.io/badge/license-PolyForm%20NC%201.0-555?style=flat-square)](LICENSE)
@@ -9,7 +9,7 @@
 
 ![KraxFW on M5Stack Cardputer-Adv](docs/launcher/social-preview.png)
 
-> **Ссылки:** [Установить из браузера (krax.app/flash)](https://krax.app/flash) · [Документация KraxVM и песочница .kbc](https://krax.app/docs) · [USB-C синхронизация и OTA](https://krax.app/app/devices) · [Релизы](https://github.com/AmnesiaCode888/KraxFW/releases) · [CHANGELOG](CHANGELOG.md) · [Лицензия](#лицензия)
+> **Ссылки:** [Установить из браузера (krax.app/flash)](https://krax.app/flash) · [Документация KraxVM и песочница .kbc](https://krax.app/docs) · [USB-C синхронизация и OTA](https://krax.app/app/devices) · [Релизы](https://github.com/Kraxapp/KraxFW/releases) · [CHANGELOG](CHANGELOG.md) · [Лицензия](#лицензия)
 
 ---
 
@@ -41,7 +41,7 @@
 4. После первой установки `v0.2` дальнейшие обновления прошивки и загрузка `.kbc`-аддонов работают **без кнопки `G0`** через **[https://krax.app/app/devices](https://krax.app/app/devices)**.
 
 ### Способ 2 — `esptool` из готового релиза
-Скачай 4 бинарника из [Releases v0.2](https://github.com/AmnesiaCode888/KraxFW/releases/tag/v0.2):
+Скачай 4 бинарника из [Releases v0.2](https://github.com/Kraxapp/KraxFW/releases/tag/v0.2):
 
 ```bash
 esptool.py --chip esp32s3 --baud 460800 write_flash \
