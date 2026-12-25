@@ -100,7 +100,7 @@ struct DrawCmd {
 };
 
 struct DisplayList {
-    static constexpr size_t kMaxCmds = 96;
+    static constexpr size_t kMaxCmds = 128;
     static constexpr size_t kTextPoolBytes = 768;
     static constexpr size_t kQrBufSize = 144;
 
@@ -130,7 +130,7 @@ public:
     static constexpr size_t   kMaxDynStrs    = 64;
     static constexpr size_t   kMaxArrays     = 16;
     static constexpr size_t   kMaxArrayLen   = 32;
-    static constexpr uint32_t kGasLimit      = 12000;
+    static constexpr uint32_t kGasLimit      = 48000;
 
     KraxVm() = default;
     ~KraxVm();

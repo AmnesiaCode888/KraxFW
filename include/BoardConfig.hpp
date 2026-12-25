@@ -6,7 +6,7 @@ namespace krax {
 
 struct FirmwareInfo {
     static constexpr const char* kName = "KraxFW";
-    static constexpr const char* kVersion = "0.2";
+    static constexpr const char* kVersion = "0.2.1";
     static constexpr const char* kBoardName = "Cardputer-Adv";
     static constexpr const char* kStorageNamespace = "kraxfw";
     static constexpr uint32_t kBuildMagic = 0x4B524158u; // "KRAX"
