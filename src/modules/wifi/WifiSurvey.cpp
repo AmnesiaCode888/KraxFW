@@ -1,21 +1,42 @@
 #include "WifiSurvey.hpp"
+#include "core/AnimMath.hpp"
 #include "core/Logger.hpp"
+#include "services/ServiceHub.hpp"
 #include <WiFi.h>
 #include <esp_wifi.h>
 
 namespace krax {
 
+WifiSurvey::~WifiSurvey() {
+    freeRecords();
+}
+
+void WifiSurvey::freeRecords() {
+    delete[] records_;
+    records_ = nullptr;
+    recordCount_ = 0;
+}
+
+const wifi_ap_record_t* WifiSurvey::scanRecord(int idx) const {
+    if (!records_ || idx < 0 || static_cast<uint16_t>(idx) >= recordCount_) return nullptr;
+    return &records_[idx];
+}
+
 void WifiSurvey::onEnter(AppContext& ctx) {
     ctx.hal.hid.stopBle();
     ctx.hal.hid.setActiveTransport(HidTransport::None);
+    if (ctx.services) ctx.services->net.suspendAutoConnect(true);
     refresh(ctx);
 }
 
 void WifiSurvey::refresh(AppContext& ctx) {
     if (busy_) return;
-    if (!ready_) {
+    const wifi_mode_t curMode = WiFi.getMode();
+    if (!ready_ || (curMode != WIFI_STA && curMode != WIFI_AP_STA)) {
         ready_ = WiFi.mode(WIFI_STA);
-        if (ready_) WiFi.disconnect(false, false);
+    }
+    if (ready_) {
+        ready_ = NetService::waitForStaReady();
     }
     if (!ready_) {
         error_ = "WiFi unavailable";
@@ -23,9 +44,22 @@ void WifiSurvey::refresh(AppContext& ctx) {
         return;
     }
 
+    if (ctx.services) {
+        if (WiFi.status() != WL_CONNECTED) {
+            ctx.services->net.abortConnectingForScan();
+        }
+    } else if (WiFi.status() != WL_CONNECTED) {
+        WiFi.disconnect(false, false);
+    }
+
     // Arduino-ESP32 2.0.17 leaves home_chan_dwell_time and the unused
     // scan time uninitialized. Keep the same active timings with IDF defaults.
+    freeRecords();
     WiFi.scanDelete();
+    esp_wifi_clear_ap_list();
+    NetService::clearScanDone();
+    scanSeq_ = NetService::currentScanSeq() + 1u;
+
     wifi_scan_config_t config{};
     config.show_hidden = true;
     config.scan_type = WIFI_SCAN_TYPE_ACTIVE;
@@ -38,10 +72,12 @@ void WifiSurvey::refresh(AppContext& ctx) {
         finish(ctx, WIFI_SCAN_FAILED);
         return;
     }
+    sceneFrame_ = 0;
     started_ = millis();
     busy_ = true;
-    if (!live_ || !completed_) {
-        failed_ = false;
+    const bool wasFailed = failed_;
+    failed_ = false;
+    if (!live_ || !completed_ || wasFailed) {
         ctx.requestDirty(Dirty::All);
     } else {
         ctx.requestDirty(Dirty::StatusBar);
@@ -69,7 +105,11 @@ void WifiSurvey::finish(AppContext& ctx, int n) {
         total_ = static_cast<uint16_t>(n);
         collect(ctx, n);
     }
-    if (ready_) WiFi.scanDelete();
+    freeRecords();
+    if (ready_) {
+        WiFi.scanDelete();
+        esp_wifi_clear_ap_list();
+    }
     next_ = millis() + (failed_ ? 2000u : 250u);
     ctx.requestDirty(Dirty::All);
 }
@@ -79,30 +119,66 @@ void WifiSurvey::onTick(AppContext& ctx, uint32_t now) {
         if (live_ && static_cast<int32_t>(now - next_) >= 0) refresh(ctx);
         return;
     }
-    // Arduino's event handler publishes this flag after it owns the records.
-    // Direct IDF starts do not set Arduino's WIFI_SCANNING_BIT.
-    if (WiFi.getStatusBits() & WIFI_SCAN_DONE_BIT) {
-        error_ = "WiFi result error";
-        finish(ctx, WiFi.scanComplete());
+    uint8_t scanStatus = 0;
+    if (NetService::isScanDone(scanSeq_, scanStatus)) {
+        if (scanStatus != 0) {
+            error_ = "WiFi result error";
+            finish(ctx, WIFI_SCAN_FAILED);
+            return;
+        }
+        // If _arduino_event_task hasn't drained IDF into WiFiScanClass yet, give it a brief slice
+        // so subclasses still calling WiFi.getScanInfoByIndex() see coherent records.
+        uint16_t driverNum = 0;
+        if (esp_wifi_scan_get_ap_num(&driverNum) == ESP_OK && driverNum > 0 && !WiFi.getScanInfoByIndex(0)) {
+            for (int w = 0; w < 4; ++w) {
+                delay(1);
+                if (esp_wifi_scan_get_ap_num(&driverNum) != ESP_OK || driverNum == 0 || WiFi.getScanInfoByIndex(0)) {
+                    break;
+                }
+            }
+        }
+        freeRecords();
+        recordCount_ = NetService::takeScanRecords(records_, false);
+        if (recordCount_ > 0 && !WiFi.getScanInfoByIndex(0)) {
+            NetService::populateArduinoScanCache(records_, recordCount_);
+        }
+        finish(ctx, static_cast<int>(recordCount_));
     } else if (wifi::elapsed(now, started_) >= (live_ ? 8000u : 12000u)) {
         error_ = "WiFi scan timed out";
         KRAX_LOGW("WiFi", "timeout after %lu ms", static_cast<unsigned long>(now - started_));
         finish(ctx, WIFI_SCAN_FAILED);
+    } else if (!completed_ || !live_) {
+        // Latch one pose across all 16px strips, even after a slow input tick.
+        const auto frame = stepPhase(wifi::elapsed(now, started_), 90u, 12u);
+        if (sceneFrame_ != frame) {
+            sceneFrame_ = frame;
+            ctx.requestDirty(Dirty::Content);
+        }
     }
 }
 
-void WifiSurvey::onExit(AppContext&) {
+void WifiSurvey::onExit(AppContext& ctx) {
+    if (ctx.services) ctx.services->net.suspendAutoConnect(false);
+    freeRecords();
     if (!ready_) return;
-    if (busy_) esp_wifi_scan_stop();
+    if (busy_) {
+        esp_wifi_scan_stop();
+        busy_ = false;
+    }
+    esp_wifi_clear_ap_list();
     WiFi.scanDelete();
-    WiFi.disconnect(true, false);
-    WiFi.mode(WIFI_OFF);
+    const bool online = ctx.services && ctx.services->net.isOnlineMode();
+    if (online) {
+        WiFi.mode(WIFI_STA);
+    } else {
+        WiFi.disconnect(true, false);
+        WiFi.mode(WIFI_OFF);
+    }
 }
 
 int8_t WifiSurvey::scanRailPhase(uint32_t now) const {
     if (!busy_) return -1;
-    const uint32_t pos = wifi::elapsed(now, started_) / 10u % 200u;
-    return static_cast<int8_t>(pos <= 100u ? pos : 200u - pos);
+    return pingPongPhase(wifi::elapsed(now, started_));
 }
 
 bool WifiSurvey::statusContext(const AppContext& ctx, char* out, size_t len, uint16_t& color) const {
@@ -116,11 +192,23 @@ bool WifiSurvey::statusContext(const AppContext& ctx, char* out, size_t len, uin
 
 void WifiSurvey::empty(ui::BandPainter& p, const ui::Theme& t) const {
     const bool initial = busy_ && (!live_ || !completed_);
-    ui::drawCategoryIcon(p, Category::WiFi, 120, 47, failed_ ? t.warn : t.accentBright, 1);
-    p.drawTextMidCentered(failed_ ? error_ : initial ? "Scanning..." : "No networks",
-                          120, 71, t.textPrimary, ui::FontRole::Title);
-    p.drawTextMidCentered(initial ? "2.4 GHz" : live_ ? "Retrying automatically" : "Tab to try again",
-                          120, 88, t.textSecondary, ui::FontRole::Micro);
+    if (initial) {
+        ui::drawConnectScene(p, t, ui::ConnectScene::WifiScan,
+                             "Scanning WiFi...", "2.4 GHz spectrum", nullptr,
+                             sceneFrame_);
+        return;
+    }
+    if (failed_) {
+        ui::drawCard(p, t, ui::Layout::kPanel);
+        p.fillCircle(120, 48, 13, t.accentSoft);
+        ui::drawCategoryIcon(p, Category::WiFi, 120, 48, t.warn, 1);
+        p.drawTextMidCentered(error_, 120, 72, t.textPrimary, ui::FontRole::Title);
+        p.drawTextMidCentered(live_ ? "Retrying automatically" : "Tab to try again",
+                              120, 89, t.textSecondary, ui::FontRole::Micro);
+        return;
+    }
+    ui::drawEmptyState(p, t, "No networks", live_ ? "Retrying automatically" : "Tab to try again",
+                       true, Category::WiFi);
 }
 
 const ui::KeyHint* WifiSurvey::emptyHints(size_t& count) const {

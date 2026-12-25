@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/FinderModel.hpp"
+#include "core/SignalMap.hpp"
 #include "modules/IModule.hpp"
 #include <cstdint>
 
@@ -18,7 +19,7 @@ public:
     void onRender(AppContext& ctx, ui::BandPainter& p) override;
     void onExit(AppContext& ctx) override;
 
-    const char* screenTitle() const override { return "Finder"; }
+    const char* screenTitle() const override { return mapOpen_ ? "Signal map" : "Finder"; }
     bool statusContext(const AppContext& ctx, char* out, size_t maxLen, uint16_t& outColor) const override;
     int8_t scanRailPhase(uint32_t nowMs) const override;
     const ui::KeyHint* footerHints(size_t& outCount) const override;
@@ -27,7 +28,7 @@ private:
     void startBackend(AppContext& ctx);
     void stopBackend();
     void startBleSweep();
-    void startWifiApScan();
+    void startWifiApScan(AppContext& ctx);
     void startWifiClientSniff();
     void stopWifiClientSniff();
     void sendWakeNudge(uint32_t nowMs);
@@ -53,6 +54,11 @@ private:
     FinderSource defaultSource_;
     FinderTarget target_{};
     FinderTracker tracker_{};
+    SignalMap map_{};
+    uint32_t sweepId_ = 0;
+    bool mapOpen_ = false;
+    bool resetPending_ = false;
+    uint32_t resetAt_ = 0;
     RadarBlip blips_[kMaxBlips]{};
     uint8_t blipCount_ = 0;
     uint8_t blipSel_ = 0;
@@ -70,6 +76,7 @@ private:
 
     uint8_t volumePct_ = 65;
     uint32_t sweepStartMs_ = 0;
+    uint32_t wifiScanSeq_ = 0;
     uint32_t nextSweepMs_ = 0;
     uint32_t lastNudgeMs_ = 0;
     uint32_t lastRenderMs_ = 0;

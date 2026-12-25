@@ -12,7 +12,7 @@ public:
     static constexpr uint8_t kLast = sizeof(kEdges) / sizeof(kEdges[0]) - 1;
     static constexpr uint32_t kStepMs = 16;
     static constexpr uint8_t kStyleCount = 4;
-    static constexpr const char* kStyleNames[kStyleCount] = {"Krax", "Deck", "Cyber", "Orbit"};
+    static constexpr const char* kStyleNames[kStyleCount] = {"Krax", "Deck", "Imprint", "Eclipse"};
 
     struct Change {
         uint8_t from, to; // Changed scanlines, relative to content, end exclusive.

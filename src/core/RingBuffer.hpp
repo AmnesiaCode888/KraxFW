@@ -5,7 +5,7 @@
 
 namespace krax {
 
-// Fixed-capacity SPSC ring buffer with zero dynamic allocation.
+// Fixed-capacity single-threaded ring buffer with zero dynamic allocation.
 // Capacity must be a power of two so modulo compiles to a single mask.
 template <typename T, size_t Capacity>
 class RingBuffer {

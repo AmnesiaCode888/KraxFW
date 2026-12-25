@@ -1,29 +1,21 @@
 #pragma once
 
 #include "core/DeviceClassifier.hpp"
+#include "core/LanModel.hpp"
 #include "core/NavModel.hpp"
+#include "core/TextInput.hpp"
 #include "modules/IModule.hpp"
 #include <cstdint>
+#include <esp_wifi_types.h>
 
 namespace krax {
 
-// Optional handoff when user picks "Connect" from WifiScanModule.
-struct WifiConnectIntent {
-    bool valid = false;
-    char ssid[33]{};
-    uint8_t auth = 0;
-    uint8_t channel = 0;
-    uint8_t bssid[6]{};
-
-    static WifiConnectIntent& pending() {
-        static WifiConnectIntent s_intent{};
-        return s_intent;
-    }
-    static void clear() { pending() = WifiConnectIntent{}; }
-};
-
 // Wi-Fi STA Connect (saved NVS networks + keyboard password entry) + staged LAN scanner:
 // ARP sweep -> mDNS service query -> SSDP M-SEARCH -> non-blocking TCP port fingerprint.
+// Implementation is cleanly separated across:
+//   - WifiLanModule.cpp  (lifecycle, AP connect, input, status)
+//   - WifiLanScanner.cpp (ARP / mDNS / SSDP / TCP probe engine)
+//   - WifiLanView.cpp    (all 5 UI views & footer hints)
 class WifiLanModule final : public IModule {
 public:
     void onEnter(AppContext& ctx) override;
@@ -82,7 +74,7 @@ private:
     static constexpr int kMaxHosts = 20;
 
     void startApScan(AppContext& ctx);
-    void collectAps(int n);
+    void collectAps(const wifi_ap_record_t* recs, uint16_t n);
     void beginConnect(AppContext& ctx, const char* ssid, const char* pass);
     void startLanDiscovery(AppContext& ctx);
     void stopLanDiscovery();
@@ -93,6 +85,7 @@ private:
     int upsertHost(const uint8_t ip[4], const uint8_t mac[6]);
     void reclassifyHost(int idx, const char* extraText = nullptr);
     void sortHosts();
+    bool sendWakeOnLan(AppContext& ctx, const uint8_t mac[6]);
     void launchFinder(AppContext& ctx);
     void openPasswordFor(const ApChoice& ap, const char* initialPass);
 
@@ -105,13 +98,13 @@ private:
 
     uint32_t stageStartMs_ = 0;
     uint32_t stepMs_ = 0;
+    uint32_t scanSeq_ = 0;
     uint8_t subnetPrefix_[3]{};
     uint8_t gatewayIp_[4]{};
     uint8_t selfIp_[4]{};
     uint8_t arpCursor_ = 1;
     uint8_t mdnsIdx_ = 0;
 
-    // Non-blocking TCP port probe state (single host + port cursor, max 3 simultaneous sockets).
     struct ProbeSlot {
         int fd = -1;
         int16_t hostIdx = -1;
@@ -123,8 +116,7 @@ private:
     uint8_t probePortIdx_ = 0;
 
     char targetSsid_[33]{};
-    char passBuf_[65]{};
-    uint8_t passLen_ = 0;
+    TextInput<64> passInput_{};
 
     int ssdpFd_ = -1;
 
@@ -135,6 +127,9 @@ private:
     LanHost hosts_[kMaxHosts]{};
     uint16_t hostCount_ = 0;
     ListWindow hostList_{};
+
+    uint32_t animLastMs_ = 0;
+    uint8_t animPhase_ = 0;
 };
 
 } // namespace krax

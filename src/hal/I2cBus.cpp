@@ -5,15 +5,11 @@ namespace krax {
 
 I2cBus::~I2cBus() {
     end();
-    if (mutex_) {
-        vSemaphoreDelete(mutex_);
-        mutex_ = nullptr;
-    }
 }
 
 bool I2cBus::begin(TwoWire& wire, int8_t sda, int8_t scl, uint32_t freqHz) {
     if (!mutex_) {
-        mutex_ = xSemaphoreCreateMutex();
+        mutex_ = xSemaphoreCreateMutexStatic(&mutexBuf_);
         if (!mutex_) {
             KRAX_LOGE("I2C", "Failed to create mutex");
             return false;

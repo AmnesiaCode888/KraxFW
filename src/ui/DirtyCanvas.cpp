@@ -38,12 +38,13 @@ inline uint16_t blendSwapped565(uint16_t dstSwapped, uint16_t fg565, uint8_t alp
 
 const SmoothFont& BandPainter::fontForRole(FontRole role) {
     switch (role) {
-        case FontRole::Micro: return kFontMicro;
-        case FontRole::Title: return kFontTitle;
-        case FontRole::Mono:  return kFontMono;
-        case FontRole::Hero:  return kFontHero;
+        case FontRole::Micro:   return kFontMicro;
+        case FontRole::Title:   return kFontTitle;
+        case FontRole::Heading: return kFontHeading;
+        case FontRole::Mono:    return kFontMono;
+        case FontRole::Hero:    return kFontHero;
         case FontRole::Body:
-        default:              return kFontBody;
+        default:                return kFontBody;
     }
 }
 
@@ -90,17 +91,18 @@ void BandPainter::drawPixel(int16_t x, int16_t y, uint16_t color) {
 }
 
 void BandPainter::drawCircle(int16_t cx, int16_t cy, int16_t r, uint16_t color) {
-    if (!intersects(static_cast<int16_t>(cy - r), static_cast<int16_t>(r * 2 + 1))) return;
+    if (r <= 0 || !intersects(static_cast<int16_t>(cy - r), static_cast<int16_t>(r * 2 + 1))) return;
     sp_.drawCircle(cx, cy - bandY_, r, color);
 }
 
 void BandPainter::fillCircle(int16_t cx, int16_t cy, int16_t r, uint16_t color) {
-    if (!intersects(static_cast<int16_t>(cy - r), static_cast<int16_t>(r * 2 + 1))) return;
+    if (r <= 0 || !intersects(static_cast<int16_t>(cy - r), static_cast<int16_t>(r * 2 + 1))) return;
     sp_.fillCircle(cx, cy - bandY_, r, color);
 }
 
 void BandPainter::drawArc(int16_t cx, int16_t cy, int16_t r0, int16_t r1, float a0, float a1, uint16_t color) {
-    if (!intersects(static_cast<int16_t>(cy - r0), static_cast<int16_t>(r0 * 2 + 1))) return;
+    const int16_t maxR = r0 > r1 ? r0 : r1;
+    if (maxR <= 0 || !intersects(static_cast<int16_t>(cy - maxR), static_cast<int16_t>(maxR * 2 + 1))) return;
     sp_.fillArc(cx, cy - bandY_, r0, r1, a0, a1, color);
 }
 
@@ -269,25 +271,32 @@ void DirtyCanvas::begin(Display& display) {
 }
 
 void DirtyCanvas::renderRegion(const Rect& region, uint16_t bgColor, DrawFn drawFn, void* ctx) {
-    if (!display_ || !drawFn || region.h <= 0) return;
+    if (!display_ || !drawFn || region.w <= 0 || region.h <= 0) return;
 
+    int16_t x0 = region.x < 0 ? 0 : region.x;
+    int16_t x1 = region.right() > Layout::kW ? Layout::kW : region.right();
     int16_t y0 = region.y < 0 ? 0 : region.y;
     int16_t y1 = region.bottom() > Layout::kH ? Layout::kH : region.bottom();
-    if (y0 >= y1) return;
+    if (x0 >= x1 || y0 >= y1) return;
 
     auto& lcd = display_->gfx();
     lcd.startWrite();
-    lcd.setClipRect(0, y0, Layout::kW, y1 - y0);
+    lcd.setClipRect(x0, y0, x1 - x0, y1 - y0);
 
     for (int16_t bandY = y0; bandY < y1; bandY = static_cast<int16_t>(bandY + DisplayMetrics::kStripHeight)) {
         const int16_t remain = static_cast<int16_t>(y1 - bandY);
         const int16_t bandH = remain < DisplayMetrics::kStripHeight ? remain : DisplayMetrics::kStripHeight;
-        strip_.fillScreen(bgColor);
+        // Clear only the visible bandH rows (saves up to 2,880 B on short bottom strips).
+        if (bgColor == 0) {
+            memset(s_stripBuf, 0, static_cast<size_t>(DisplayMetrics::kWidth) * bandH * sizeof(uint16_t));
+        } else {
+            strip_.fillRect(x0, 0, x1 - x0, bandH, bgColor);
+        }
         BandPainter painter(strip_, s_stripBuf, bandY, bandH);
         drawFn(painter, ctx);
         strip_.pushSprite(&lcd, 0, bandY);
         // pushSprite may still be reading s_stripBuf while startWrite is open.
-        // Wait on the destination before the next fillScreen reuses this strip.
+        // Wait on the destination before the next fill reuses this strip.
         lcd.waitDMA();
     }
 

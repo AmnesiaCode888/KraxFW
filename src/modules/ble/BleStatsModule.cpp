@@ -1,4 +1,5 @@
 #include "BleStatsModule.hpp"
+#include "core/AnimMath.hpp"
 #include "ui/Layout.hpp"
 #include <NimBLEDevice.h>
 #include <cstdio>
@@ -26,8 +27,9 @@ void BleStatsModule::startScan(AppContext& ctx) {
     bestName_[0] = '\0';
     scanning_ = true;
     scanStartMs_ = millis();
+    sceneFrame_ = 0;
     scan->start(3, nullptr, false);
-    ctx.requestDirty(Dirty::StatusBar | Dirty::Content);
+    ctx.requestDirty(Dirty::StatusBar | Dirty::Content | Dirty::Footer);
 }
 
 void BleStatsModule::collect() {
@@ -70,8 +72,7 @@ bool BleStatsModule::statusContext(const AppContext& ctx, char* out, size_t maxL
 
 int8_t BleStatsModule::scanRailPhase(uint32_t nowMs) const {
     if (!scanning_) return -1;
-    const uint32_t p = (nowMs / 10u) % 200u;
-    return static_cast<int8_t>(p <= 100u ? p : 200u - p);
+    return pingPongPhase(nowMs - scanStartMs_);
 }
 
 void BleStatsModule::onTick(AppContext& ctx, uint32_t nowMs) {
@@ -80,7 +81,13 @@ void BleStatsModule::onTick(AppContext& ctx, uint32_t nowMs) {
     if (!scan->isScanning() || (nowMs - scanStartMs_) > 4200u) {
         scan->stop();
         collect();
-        ctx.requestDirty(Dirty::StatusBar | Dirty::Content);
+        ctx.requestDirty(Dirty::StatusBar | Dirty::Content | Dirty::Footer);
+    } else {
+        const auto frame = stepPhase(nowMs - scanStartMs_, 100u, 12u);
+        if (frame != sceneFrame_) {
+            sceneFrame_ = frame;
+            ctx.requestDirty(Dirty::Content);
+        }
     }
 }
 
@@ -94,48 +101,60 @@ ModuleResult BleStatsModule::onInput(AppContext& ctx, const KeyEvent& ev) {
 
 void BleStatsModule::onRender(AppContext& ctx, ui::BandPainter& p) {
     const auto& t = ctx.getTheme(ctx.config);
-    const ui::Rect card{8, ui::Layout::kContentY + 6, ui::Layout::kW - 16, 90};
-    ui::drawCard(p, t, card, false, 8);
 
     if (scanning_) {
-        p.drawTextMidCentered("Analyzing BLE spectrum...", ui::Layout::kW / 2, card.midY(),
-                              t.accentBright, ui::FontRole::Body);
+        ui::drawConnectScene(p, t, ui::ConnectScene::BleScan,
+                             "Analyzing BLE...", "Sampling nearby spectrum", nullptr,
+                             sceneFrame_);
         return;
     }
 
-    char buf[32];
-    snprintf(buf, sizeof(buf), "%u total  (%u named)", total_, named_);
-    ui::drawKeyValueRow(p, t, card.x + 10, static_cast<int16_t>(card.y + 13), card.w - 20, "Devices", buf, t.textPrimary);
+    const int16_t topY = static_cast<int16_t>(ui::Layout::kContentY + 5);
+    const ui::Rect summaryCard{6, topY, ui::Layout::kW - 12, 36};
+    if (p.intersects(summaryCard.y, summaryCard.h)) {
+        ui::drawCard(p, t, summaryCard);
+        char buf[32];
+        snprintf(buf, sizeof(buf), "%u total  (%u named)", total_, named_);
+        ui::drawKeyValueRow(p, t, summaryCard.x + 11, static_cast<int16_t>(summaryCard.y + 12),
+                            summaryCard.w - 22, "Devices", buf, t.textPrimary);
 
-    snprintf(buf, sizeof(buf), "%u pub / %u rnd", pubAddr_, total_ >= pubAddr_ ? (total_ - pubAddr_) : 0);
-    ui::drawKeyValueRow(p, t, card.x + 10, static_cast<int16_t>(card.y + 27), card.w - 20, "Addr Type", buf, t.textSecondary);
+        snprintf(buf, sizeof(buf), "%u pub / %u rnd", pubAddr_, total_ >= pubAddr_ ? (total_ - pubAddr_) : 0);
+        ui::drawKeyValueRow(p, t, summaryCard.x + 11, static_cast<int16_t>(summaryCard.y + 26),
+                            summaryCard.w - 22, "Addr Type", buf, t.textSecondary);
+    }
 
-    // 3-bucket signal distribution bars
-    const uint16_t denom = total_ > 0 ? total_ : 1;
-    const uint8_t pS = static_cast<uint8_t>((strong_ * 100u) / denom);
-    const uint8_t pM = static_cast<uint8_t>((medium_ * 100u) / denom);
-    const uint8_t pW = static_cast<uint8_t>((weak_ * 100u) / denom);
+    const ui::Rect distCard{6, static_cast<int16_t>(topY + 42), ui::Layout::kW - 12, 54};
+    if (p.intersects(distCard.y, distCard.h)) {
+        ui::drawCard(p, t, distCard);
+        const uint16_t denom = total_ > 0 ? total_ : 1;
+        const int16_t lx = static_cast<int16_t>(distCard.x + 11);
+        const int16_t rx = static_cast<int16_t>(distCard.right() - 11);
+        const int16_t barX = static_cast<int16_t>(lx + 34);
+        const int16_t barW = static_cast<int16_t>(distCard.w - 86);
 
-    p.drawTextMidLeft("Near", static_cast<int16_t>(card.x + 10), static_cast<int16_t>(card.y + 44), t.ok, ui::FontRole::Micro);
-    ui::drawProgressBar(p, t, {static_cast<int16_t>(card.x + 42), static_cast<int16_t>(card.y + 41), static_cast<int16_t>(card.w - 82), 6}, pS, t.ok);
-    snprintf(buf, sizeof(buf), "%u", strong_);
-    p.drawTextMidRight(buf, static_cast<int16_t>(card.right() - 10), static_cast<int16_t>(card.y + 44), t.textPrimary, ui::FontRole::Micro);
+        struct Bucket { const char* name; uint16_t count; uint16_t col; };
+        const Bucket buckets[3] = {
+            {"Near", strong_, t.ok},
+            {"Mid",  medium_, t.accentBright},
+            {"Far",  weak_,   t.warn},
+        };
+        char buf[16];
+        for (int i = 0; i < 3; ++i) {
+            const int16_t cy = static_cast<int16_t>(distCard.y + 12 + i * 15);
+            if (!p.intersects(static_cast<int16_t>(cy - 7), 14)) continue;
+            const uint8_t pct = static_cast<uint8_t>((buckets[i].count * 100u) / denom);
+            p.drawTextMidLeft(buckets[i].name, lx, cy, buckets[i].col, ui::FontRole::Micro);
+            ui::drawProgressBar(p, t, {barX, static_cast<int16_t>(cy - 3), barW, 6}, pct, buckets[i].col);
+            snprintf(buf, sizeof(buf), "%u", buckets[i].count);
+            p.drawTextMidRight(buf, rx, cy, t.textPrimary, ui::FontRole::Mono);
+        }
+    }
 
-    p.drawTextMidLeft("Mid", static_cast<int16_t>(card.x + 10), static_cast<int16_t>(card.y + 56), t.accentBright, ui::FontRole::Micro);
-    ui::drawProgressBar(p, t, {static_cast<int16_t>(card.x + 42), static_cast<int16_t>(card.y + 53), static_cast<int16_t>(card.w - 82), 6}, pM, t.accentBright);
-    snprintf(buf, sizeof(buf), "%u", medium_);
-    p.drawTextMidRight(buf, static_cast<int16_t>(card.right() - 10), static_cast<int16_t>(card.y + 56), t.textPrimary, ui::FontRole::Micro);
-
-    p.drawTextMidLeft("Far", static_cast<int16_t>(card.x + 10), static_cast<int16_t>(card.y + 68), t.warn, ui::FontRole::Micro);
-    ui::drawProgressBar(p, t, {static_cast<int16_t>(card.x + 42), static_cast<int16_t>(card.y + 65), static_cast<int16_t>(card.w - 82), 6}, pW, t.warn);
-    snprintf(buf, sizeof(buf), "%u", weak_);
-    p.drawTextMidRight(buf, static_cast<int16_t>(card.right() - 10), static_cast<int16_t>(card.y + 68), t.textPrimary, ui::FontRole::Micro);
-
-    if (total_ > 0) {
+    if (total_ > 0 && p.intersects(static_cast<int16_t>(topY + 98), 16)) {
         char pbuf[40];
-        snprintf(pbuf, sizeof(pbuf), "Peak: %s (%d)", bestName_, static_cast<int>(bestRssi_));
-        p.drawTextEllipsized(pbuf, static_cast<int16_t>(card.x + 10), static_cast<int16_t>(card.bottom() - 8),
-                             static_cast<int16_t>(card.w - 20), t.textDim, ui::FontRole::Micro);
+        snprintf(pbuf, sizeof(pbuf), "Peak: %s (%d dBm)", bestName_, static_cast<int>(bestRssi_));
+        p.drawTextEllipsized(pbuf, 12, static_cast<int16_t>(topY + 100), ui::Layout::kW - 24,
+                             t.textDim, ui::FontRole::Micro);
     }
 }
 
@@ -149,6 +168,11 @@ void BleStatsModule::onExit(AppContext& ctx) {
 }
 
 const ui::KeyHint* BleStatsModule::footerHints(size_t& outCount) const {
+    if (scanning_) {
+        static constexpr ui::KeyHint cancel[] = {{"Esc", "Cancel"}};
+        outCount = 1;
+        return cancel;
+    }
     static constexpr ui::KeyHint kHints[] = {{"Ent", "Rescan"}, {"Esc", "Back"}};
     outCount = 2;
     return kHints;

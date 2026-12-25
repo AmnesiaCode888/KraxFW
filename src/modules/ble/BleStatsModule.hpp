@@ -32,6 +32,7 @@ private:
     int8_t bestRssi_ = -127;
     char bestName_[20]{};
     bool scanning_ = false;
+    uint8_t sceneFrame_ = 0;
     uint32_t scanStartMs_ = 0;
 };
 

@@ -1,6 +1,7 @@
 #include "WifiInfoModule.hpp"
 #include "WifiSurvey.hpp"
 #include "core/MemoryStats.hpp"
+#include "services/ServiceHub.hpp"
 #include <WiFi.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
@@ -24,6 +25,14 @@ void WifiInfoModule::refresh(AppContext& ctx) {
         wifi::formatPower(power_, sizeof(power_), power);
     } else {
         snprintf(power_, sizeof(power_), "--");
+    }
+    // Power radio right back down after reading TX power when offline (~50 KB heap & ~50 mA saved).
+    const bool online = ctx.services && ctx.services->net.isOnlineMode();
+    if (online) {
+        WiFi.mode(WIFI_STA);
+    } else {
+        WiFi.disconnect(true, false);
+        WiFi.mode(WIFI_OFF);
     }
     heapKiB_ = currentFreeHeap() / 1024u;
     lastTick_ = millis();
@@ -51,20 +60,45 @@ ModuleResult WifiInfoModule::onInput(AppContext& ctx, const KeyEvent& ev) {
 
 void WifiInfoModule::onRender(AppContext& ctx, ui::BandPainter& p) {
     const auto& t = ctx.getTheme(ctx.config);
-    wifi::drawMetric(p, t, 28, "Band", "2.4 GHz  b/g/n", true);
-    wifi::drawMetric(p, t, 47, "Max TX power", power_);
-    p.drawHLine(12, 57, 216, t.divider);
-    wifi::drawMetric(p, t, 68, "Station MAC", staMac_, false, true);
-    wifi::drawMetric(p, t, 87, "AP MAC", apMac_, false, true);
-    p.drawHLine(12, 97, 216, t.divider);
-    char buf[20];
-    snprintf(buf, sizeof(buf), "%lu KiB", static_cast<unsigned long>(heapKiB_));
-    wifi::drawMetric(p, t, 109, "Free heap", buf, true);
+    const int16_t topY = static_cast<int16_t>(ui::Layout::kContentY + 6);
+
+    const ui::Rect radioCard{6, topY, ui::Layout::kW - 12, 40};
+    if (p.intersects(radioCard.y, radioCard.h)) {
+        ui::drawCard(p, t, radioCard);
+        const int16_t x = static_cast<int16_t>(radioCard.x + 11);
+        const int16_t w = static_cast<int16_t>(radioCard.w - 22);
+        p.drawTextMidLeft("2.4 GHz  b/g/n", x, static_cast<int16_t>(radioCard.y + 13),
+                          t.textPrimary, ui::FontRole::Title);
+        ui::drawBadge(p, t, static_cast<int16_t>(radioCard.right() - 11),
+                      static_cast<int16_t>(radioCard.y + 13), "RADIO", t.onAccent, t.accent);
+        ui::drawKeyValueRow(p, t, x, static_cast<int16_t>(radioCard.y + 29), w,
+                            "Max TX power", power_, t.accentBright);
+    }
+
+    const ui::Rect idCard{6, static_cast<int16_t>(topY + 46), ui::Layout::kW - 12, 49};
+    if (p.intersects(idCard.y, idCard.h)) {
+        ui::drawCard(p, t, idCard);
+        const int16_t x = static_cast<int16_t>(idCard.x + 11);
+        const int16_t w = static_cast<int16_t>(idCard.w - 22);
+        ui::drawKeyValueRow(p, t, x, static_cast<int16_t>(idCard.y + 11), w,
+                            "Station MAC", staMac_, t.textPrimary);
+        ui::drawKeyValueRow(p, t, x, static_cast<int16_t>(idCard.y + 25), w,
+                            "AP MAC", apMac_, t.textSecondary);
+        char buf[20];
+        snprintf(buf, sizeof(buf), "%lu KiB", static_cast<unsigned long>(heapKiB_));
+        ui::drawKeyValueRow(p, t, x, static_cast<int16_t>(idCard.y + 39), w,
+                            "Free heap", buf, t.ok);
+    }
 }
 
-void WifiInfoModule::onExit(AppContext&) {
-    WiFi.disconnect(true, false);
-    WiFi.mode(WIFI_OFF);
+void WifiInfoModule::onExit(AppContext& ctx) {
+    const bool online = ctx.services && ctx.services->net.isOnlineMode();
+    if (online) {
+        WiFi.mode(WIFI_STA);
+    } else {
+        WiFi.disconnect(true, false);
+        WiFi.mode(WIFI_OFF);
+    }
 }
 
 const ui::KeyHint* WifiInfoModule::footerHints(size_t& count) const {

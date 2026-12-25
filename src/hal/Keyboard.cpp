@@ -191,6 +191,11 @@ void Keyboard::poll(uint32_t nowMs) {
         if (statRes.value & tca::kIntOverflow) {
             ++overflowCount_;
             bus_->writeReg8(I2cAddr::kTca8418, tca::kRegIntStat, tca::kIntOverflow);
+            // A dropped release event would otherwise stick keys/modifiers forever.
+            memset(held_, 0, sizeof(held_));
+            heldCount_ = 0;
+            mods_ = 0;
+            repeatActive_ = false;
         }
 
         // Drain the entire 10-byte hardware FIFO (capped at 12 reads)
@@ -210,7 +215,10 @@ void Keyboard::poll(uint32_t nowMs) {
         // Clear key-event interrupt; if INT remains low, re-read next tick
         bus_->writeReg8(I2cAddr::kTca8418, tca::kRegIntStat, tca::kIntKeyEvent);
         const auto verify = bus_->readReg8(I2cAddr::kTca8418, tca::kRegIntStat);
-        if (verify.ok() && (verify.value & tca::kIntKeyEvent) == 0) {
+        if (!verify.ok()) {
+            ++busErrorCount_;
+            backoffUntilMs_ = nowMs + 100u;
+        } else if ((verify.value & tca::kIntKeyEvent) == 0) {
             irqFlag_ = false;
         }
     }

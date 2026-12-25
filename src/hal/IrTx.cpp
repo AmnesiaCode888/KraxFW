@@ -52,9 +52,10 @@ void IrTx::end() {
 
 bool IrTx::send(ir::Code code, uint8_t frames, bool highPower) {
     if (!ready_) return false;
-    rmt_item32_t items[ir::kMaxItems]{};
+    rmt_item32_t items[ir::kMaxItems];
     size_t count = 0;
     if (!ir::encode(code, rc5Toggle_, [&](bool first, uint16_t a, bool second, uint16_t b) {
+        if (count >= ir::kMaxItems) return;
         auto& item = items[count++];
         item.level0 = first;
         item.duration0 = a;
@@ -68,8 +69,9 @@ bool IrTx::send(ir::Code code, uint8_t frames, bool highPower) {
     const uint16_t high = highPower ? (period / 2) : (period / 3);
     if (rmt_set_tx_carrier(kRmtCh, true, high, period - high, RMT_CARRIER_LEVEL_HIGH) != ESP_OK) return false;
 
-    // Sony SIRC12 already packs 3 frames inside encode().
-    const uint8_t repeats = (code.protocol == ir::Protocol::Sony) ? 1 : (frames < 1 ? 1 : (frames > 3 ? 3 : frames));
+    // Sony SIRC12/15 already pack 3 frames inside encode().
+    const bool isSony = (code.protocol == ir::Protocol::Sony || code.protocol == ir::Protocol::Sony15);
+    const uint8_t repeats = isSony ? 1 : (frames < 1 ? 1 : (frames > 3 ? 3 : frames));
     for (uint8_t f = 0; f < repeats; ++f) {
         if (f > 0) delay(highPower ? 28 : 36);
         if (rmt_write_items(kRmtCh, items, count, true) != ESP_OK) return false;

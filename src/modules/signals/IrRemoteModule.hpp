@@ -33,6 +33,8 @@ private:
     IrTx tx_;
     ir::Sweep sweep_;
     ir::Burst burst_;
+    ir::DeviceBurst devBurst_;
+    ir::DeviceKind kind_ = ir::DeviceKind::Tv;
     GridNav grid_{4, 8, 0};
     bool allBrands_ = true;
     bool boost_ = true;

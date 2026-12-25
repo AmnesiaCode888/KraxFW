@@ -33,10 +33,10 @@ ModuleResult SystemInfoModule::onInput(AppContext& ctx, const KeyEvent& ev) {
         return ModuleResult::Stay;
     }
 
-    if (ev.code == KeyCode::Left || ev.code == KeyCode::Up) {
+    if (ev.isLeft() || ev.isUp()) {
         tab_ = static_cast<uint8_t>((tab_ + kTabCount - 1u) % kTabCount);
         ctx.requestDirty(Dirty::Content);
-    } else if (ev.code == KeyCode::Right || ev.code == KeyCode::Down || ev.code == KeyCode::Tab) {
+    } else if (ev.isRight() || ev.isDown() || ev.code == KeyCode::Tab) {
         tab_ = static_cast<uint8_t>((tab_ + 1u) % kTabCount);
         ctx.requestDirty(Dirty::Content);
     }
@@ -47,25 +47,18 @@ void SystemInfoModule::onRender(AppContext& ctx, ui::BandPainter& p) {
     const auto& t = ctx.getTheme(ctx.config);
     const auto& hw = ctx.hal.probes;
 
-    // Minimal underline tab strip
     static constexpr const char* kTabs[kTabCount] = {"1 Core", "2 Memory", "3 Hardware"};
-    const int16_t tabY = static_cast<int16_t>(ui::Layout::kContentY + 9);
-    const int16_t tabW = 74;
-    for (uint8_t i = 0; i < kTabCount; ++i) {
-        const int16_t tx = static_cast<int16_t>(8 + i * (tabW + 1));
-        const bool active = (i == tab_);
-        p.drawTextMidCentered(kTabs[i], static_cast<int16_t>(tx + tabW / 2), tabY,
-                              active ? t.textPrimary : t.textDim,
-                              active ? ui::FontRole::Title : ui::FontRole::Micro);
-        if (active) {
-            p.fillRoundRect(static_cast<int16_t>(tx + 14), static_cast<int16_t>(ui::Layout::kContentY + 17),
-                            static_cast<int16_t>(tabW - 28), 2, 1, t.accentBright);
+    if (p.intersects(20, 19)) {
+        for (uint8_t i = 0; i < kTabCount; ++i) {
+            const ui::Rect tab{static_cast<int16_t>(6 + i * 77), 20, 74, 19};
+            const bool active = i == tab_;
+            p.fillRoundRect(tab, 6, active ? t.accent : t.surface);
+            p.drawTextMidCentered(kTabs[i], tab.midX(), tab.midY(),
+                                  active ? t.onAccent : t.textSecondary, ui::FontRole::Body);
         }
     }
-    p.drawHLine(8, static_cast<int16_t>(ui::Layout::kContentY + 19), ui::Layout::kW - 16, t.divider);
-
-    const ui::Rect card{8, static_cast<int16_t>(ui::Layout::kContentY + 25), ui::Layout::kW - 16, 74};
-    ui::drawCard(p, t, card, false, 8);
+    const ui::Rect card{6, 42, 228, 76};
+    ui::drawCard(p, t, card);
     char val[32];
 
     if (tab_ == 0) {
@@ -92,10 +85,13 @@ void SystemInfoModule::onRender(AppContext& ctx, ui::BandPainter& p) {
         ui::drawProgressBar(p, t, {static_cast<int16_t>(card.x + 11), static_cast<int16_t>(card.y + 20),
                                    static_cast<int16_t>(card.w - 22), 4}, heapUsedPct, t.ok);
 
-        // App0 partition is 3 MB (0x300000)
-        const uint32_t appCap = 3u * 1024u * 1024u;
-        const uint8_t appPct = static_cast<uint8_t>((snap_.sketchUsed * 100u) / appCap);
-        snprintf(val, sizeof(val), "%luK / 3M", static_cast<unsigned long>(snap_.sketchUsed / 1024u));
+        const uint32_t appCap = snap_.sketchUsed + snap_.sketchFree;
+        const uint8_t appPct = appCap > 0
+            ? static_cast<uint8_t>((snap_.sketchUsed * 100u) / appCap)
+            : 0;
+        snprintf(val, sizeof(val), "%luK / %luK",
+                 static_cast<unsigned long>(snap_.sketchUsed / 1024u),
+                 static_cast<unsigned long>(appCap / 1024u));
         ui::drawKeyValueRow(p, t, card.x + 11, card.y + 34, card.w - 22, "App0", val, t.accentBright);
         ui::drawProgressBar(p, t, {static_cast<int16_t>(card.x + 11), static_cast<int16_t>(card.y + 43),
                                    static_cast<int16_t>(card.w - 22), 4}, appPct, t.accentBright);

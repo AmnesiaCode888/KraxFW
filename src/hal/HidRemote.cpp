@@ -89,8 +89,11 @@ class BleServerCallbacks final : public NimBLEServerCallbacks {
 
 class ReportCallbacks final : public NimBLECharacteristicCallbacks {
     void onSubscribe(NimBLECharacteristic* input, ble_gap_conn_desc*, uint16_t value) override {
-        const uint8_t flag = input == s_inputs[kKeyboard] ? kKeyboard :
-                             input == s_inputs[kMouse] ? kMouse : kConsumer;
+        uint8_t flag = 0;
+        if (input == s_inputs[kKeyboard]) flag = kKeyboard;
+        else if (input == s_inputs[kMouse]) flag = kMouse;
+        else if (input == s_inputs[kConsumer]) flag = kConsumer;
+        else return;
         if (value & 1) s_subscribed |= flag;
         else s_subscribed &= uint8_t(~flag);
     }
@@ -190,12 +193,13 @@ void HidRemote::stopBle() {
         delay(20);
     }
     bleActive_ = false;
-    delete s_hidDev;
-    s_hidDev = nullptr;
-    NimBLEDevice::deinit(true);
-    for (auto& input : s_inputs) input = nullptr;
     s_encrypted = false;
     s_subscribed = 0;
+    // Stop NimBLE host task BEFORE clearing pointers and freeing s_hidDev.
+    NimBLEDevice::deinit(true);
+    for (auto& input : s_inputs) input = nullptr;
+    delete s_hidDev;
+    s_hidDev = nullptr;
     KRAX_LOGI("BLEHID", "Stopped & freed BLE stack");
 }
 

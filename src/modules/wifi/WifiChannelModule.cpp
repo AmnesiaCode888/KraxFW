@@ -35,26 +35,44 @@ void WifiChannelModule::onRender(AppContext& ctx, ui::BandPainter& p) {
     if (!total_) return empty(p, t);
 
     char buf[24];
-    if (p.intersects(20, 21)) {
+    if (p.intersects(ui::Layout::kContentY + 3, 21)) {
         const unsigned n = map_.count[cursor_ - 1];
         snprintf(buf, sizeof(buf), "CH %u   %u %s", static_cast<unsigned>(cursor_), n, n == 1 ? "AP" : "APs");
-        p.drawTextMidLeft(buf, 11, 31, t.textPrimary, FontRole::Title);
-        snprintf(buf, sizeof(buf), "Suggested  %u", static_cast<unsigned>(suggested_));
-        p.drawTextMidRight(buf, 229, 31, t.accentBright, FontRole::Body);
+        p.drawTextMidLeft(buf, 11, static_cast<int16_t>(ui::Layout::kContentY + 13), t.textPrimary, FontRole::Title);
+        snprintf(buf, sizeof(buf), "BEST CH %u", static_cast<unsigned>(suggested_));
+        ui::drawBadge(p, t, ui::Layout::kW - 10, static_cast<int16_t>(ui::Layout::kContentY + 13),
+                      buf, t.bg, t.ok);
+    }
+    const ui::Rect chartCard{6, static_cast<int16_t>(ui::Layout::kContentY + 25),
+                             static_cast<int16_t>(ui::Layout::kW - 12), 77};
+    if (p.intersects(chartCard.y, chartCard.h)) {
+        ui::drawCard(p, t, chartCard);
     }
     for (int ch = 1; ch <= 13; ++ch) {
         const int x = 18 + (ch - 1) * 17;
         const bool focus = ch == cursor_;
-        const int h = (map_.count[ch - 1] * 49 + map_.highest - 1) / map_.highest;
-        p.fillRoundRect(x - 5, 46, 11, 49, 3, focus ? t.accentSoft : t.surface);
-        if (h) {
-            const int height = h < 4 ? 4 : h;
-            p.fillRoundRect(x - 5, 95 - height, 11, height, 2, focus ? t.accent : t.accentBright);
+        const bool isSug = ch == suggested_;
+        const uint16_t cnt = map_.count[ch - 1];
+        const int h = (cnt * 47 + map_.highest - 1) / map_.highest;
+        if (p.intersects(45, 47)) {
+            p.fillRoundRect(x - 5, 45, 11, 47, 3, focus ? t.accentSoft : t.bg);
+            if (h) {
+                const int height = h < 4 ? 4 : h;
+                uint16_t barCol = isSug ? t.ok
+                                : (cnt >= 5 ? t.danger : (cnt >= 3 ? t.warn : t.accentBright));
+                if (focus) barCol = t.accent;
+                p.fillRoundRect(x - 5, 92 - height, 11, height, 2, barCol);
+            }
         }
-        if (p.intersects(99, 18)) {
-            if (focus) p.fillRoundRect(x - 8, 100, 17, 16, 5, t.accent);
+        if (p.intersects(96, 22)) {
+            if (focus) p.fillRoundRect(x - 8, 98, 17, 15, 5, t.accent);
             snprintf(buf, sizeof(buf), "%d", ch);
-            p.drawTextMidCentered(buf, x, 108, focus ? t.onAccent : t.textSecondary, FontRole::Micro);
+            p.drawTextMidCentered(buf, x, 105,
+                                  focus ? t.onAccent : (isSug ? t.ok : t.textSecondary), FontRole::Micro);
+            // Subtle dot anchoring non-overlapping 2.4 GHz channels 1, 6, 11
+            if (ch == 1 || ch == 6 || ch == 11) {
+                p.fillCircle(x, 116, 1, isSug ? t.ok : t.textDim);
+            }
         }
     }
 }

@@ -117,6 +117,7 @@ void RemoteModule::pointerInput(AppContext& ctx, const KeyEvent& ev) {
     const auto key = remote::lower(ev.ch);
     const bool press = ev.type == KeyEventType::Press;
     if (motion_.input(ev, now)) {
+        ctx.requestDirty(Dirty::Content);
         if (press) pointerMove(ctx, now);
         return;
     }
@@ -137,12 +138,15 @@ void RemoteModule::pointerInput(AppContext& ctx, const KeyEvent& ev) {
                          ev.code == KeyCode::Space ? 2 : key == 'm' ? 4 : 0;
     if (!mask) return;
     releasePending(hid);
-    releaseDue_ = now;
     if (drag_) {
-        drag_ = false;
+        if (buttons_ == 0) {
+            drag_ = false;
+            releaseDue_ = now;
+        }
         ctx.requestDirty(Dirty::Content);
         return;
     }
+    releaseDue_ = now;
     if (buttons_ || !hid.sendMouse(0, 0, 0, mask)) {
         ctx.showToastTone("Mouse unavailable", ToastTone::Warn);
         return;
@@ -150,7 +154,7 @@ void RemoteModule::pointerInput(AppContext& ctx, const KeyEvent& ev) {
     buttons_ = mask;
     drag_ = key == 'g';
     releaseDue_ = now + (drag_ ? 5000 : 28);
-    if (drag_) ctx.requestDirty(Dirty::Content);
+    ctx.requestDirty(Dirty::Content);
 }
 
 namespace {
@@ -176,49 +180,65 @@ void drawIcon(ui::BandPainter& p, Page page, int x, int y, uint16_t color) {
             p.drawHLine(x-7,y,15,color);
             break;
         case Page::Edit:
-            p.drawRoundRect(x-6,y-6,10,11,2,color);
-            p.drawRoundRect(x-3,y-3,10,11,2,color);
+            // Two overlapping sheets with crisp offset copy mark
+            p.drawRoundRect(x - 6, y - 6, 8, 10, 2, color);
+            p.fillRoundRect(x - 2, y - 3, 9, 10, 2, color);
             break;
         case Page::Desktop:
-            p.drawRoundRect(x-7,y-6,15,13,2,color);
-            p.drawHLine(x-7,y-2,15,color);
-            p.drawVLine(x-1,y-2,9,color);
+            // Distinct 2x2 workspace tile grid (no outer box cage)
+            p.fillRoundRect(x - 7, y - 6, 6, 5, 1, color);
+            p.drawRoundRect(x + 1, y - 6, 6, 5, 1, color);
+            p.drawRoundRect(x - 7, y + 1, 6, 5, 1, color);
+            p.drawRoundRect(x + 1, y + 1, 6, 5, 1, color);
             break;
         case Page::Classic:
             ui::drawCategoryIcon(p, Category::Remote, x, y, color, 1);
             break;
         case Page::Favorites:
-            p.fillCircle(x-3,y-2,4,color);
-            p.fillCircle(x+3,y-2,4,color);
-            p.fillTriangle(x-6,y,x+6,y,x,y+7,color);
+            p.fillCircle(x - 3, y - 2, 4, color);
+            p.fillCircle(x + 3, y - 2, 4, color);
+            p.fillTriangle(x - 6, y, x + 6, y, x, y + 7, color);
             break;
         case Page::Hack:
-            p.drawRoundRect(x-7,y-6,15,13,2,color);
-            p.drawLine(x-4,y-2,x-1,y,color);
-            p.drawLine(x-1,y,x-4,y+2,color);
-            p.drawHLine(x+1,y+3,4,color);
+            // Bold open terminal prompt >_ (instantly distinct from boxes)
+            p.drawLine(x - 6, y - 4, x - 1, y, color);
+            p.drawLine(x - 6, y - 3, x - 1, y + 1, color);
+            p.drawLine(x - 1, y, x - 6, y + 4, color);
+            p.drawLine(x - 1, y + 1, x - 6, y + 5, color);
+            p.fillRect(x + 1, y + 3, 6, 2, color);
             break;
         default: break;
     }
 }
 
-void drawMouse(ui::BandPainter& p, const ui::Theme& t, const AppConfig& cfg, bool drag) {
-    p.fillRoundRect(6,21,89,96,7,t.surface);
-    p.drawTextMidCentered(remote::speeds[cfg.pointerSpeed],50,34,t.textPrimary,FontRole::Title);
+void drawMouse(ui::BandPainter& p, const ui::Theme& t, const AppConfig& cfg,
+               bool drag, int8_t mx, int8_t my, uint8_t btns) {
+    p.fillRoundRect(6, 20, 91, 98, 8, t.surface);
+    p.drawTextMidCentered(remote::speeds[cfg.pointerSpeed], 51, 32, t.textPrimary, FontRole::Title);
     for (int i = 0; i < 3; ++i)
-        p.fillRoundRect(20+i*21,45,18,3,1,i <= cfg.pointerSpeed ? t.accentBright : t.divider);
+        p.fillRoundRect(20 + i * 22, 42, 18, 3, 1, i <= cfg.pointerSpeed ? t.accentBright : t.divider);
+    const bool held[4] = {my < 0, mx < 0, my > 0, mx > 0};
     for (int i = 0; i < 4; ++i) {
-        const int x = i == 0 ? 50 : 50 + (i-2)*24;
-        const int y = i == 0 ? 68 : 92;
-        p.fillRoundRect(x-10,y-10,21,21,4,t.surfaceHi);
-        const char key[2] = {"WASD"[i],0};
-        p.drawTextMidCentered(key,x,y,t.accentBright,FontRole::Title);
+        const int x = i == 0 ? 51 : 51 + (i - 2) * 24;
+        const int y = i == 0 ? 67 : 92;
+        p.fillRoundRect(x - 10, y - 10, 21, 21, 5, held[i] ? t.accent : t.surfaceHi);
+        const char key[2] = {"WASD"[i], 0};
+        p.drawTextMidCentered(key, x, y, held[i] ? t.onAccent : t.accentBright, FontRole::Title);
     }
-    const char* labels[] = {"Left click", "Right click", "Middle", "Scroll", drag ? "Release" : "Drag"};
-    constexpr const char* keys[] = {"Enter","Space","M","Q / E","G"};
+    const char* labels[] = {"Left click", "Right click", "Middle", "Scroll", drag ? "DRAG ON" : "Drag"};
+    constexpr const char* keys[] = {"Enter", "Space", "M", "Q / E", "G"};
+    const bool activeBtn[5] = {(btns & 1) != 0 && !drag, (btns & 2) != 0, (btns & 4) != 0, false, drag};
     for (int i = 0; i < 5; ++i) {
-        p.drawTextMidLeft(keys[i],105,32+i*18,t.textSecondary,FontRole::Micro);
-        p.drawTextMidRight(labels[i],232,32+i*18,i == 4 && drag ? t.warn : t.textPrimary,FontRole::Body);
+        const int16_t ry = static_cast<int16_t>(30 + i * 19);
+        if (activeBtn[i]) {
+            p.fillRoundRect(103, static_cast<int16_t>(ry - 8), 131, 16, 4,
+                            i == 4 ? t.warn : t.accentSoft);
+        }
+        p.drawTextMidLeft(keys[i], 108, ry,
+                          (i == 4 && drag) ? t.bg : t.textSecondary, FontRole::Micro);
+        p.drawTextMidRight(labels[i], 230, ry,
+                           (i == 4 && drag) ? t.bg : (activeBtn[i] ? t.accentBright : t.textPrimary),
+                           activeBtn[i] ? FontRole::Title : FontRole::Body);
     }
 }
 
@@ -228,7 +248,7 @@ void RemoteModule::renderPanel(AppContext& ctx, ui::BandPainter& p) const {
     const auto& cfg = ctx.config;
     const auto& t = ctx.getTheme(cfg);
     if (page_ == Page::Mouse) {
-        drawMouse(p, t, cfg, drag_);
+        drawMouse(p, t, cfg, drag_, motion_.x, motion_.y, buttons_);
         return;
     }
     const bool hub = page_ == Page::Hub;
@@ -250,8 +270,11 @@ void RemoteModule::renderPanel(AppContext& ctx, ui::BandPainter& p) const {
                           : "Windows";
         p.drawTextMidRight(right, 232, 25, (hack || prank) ? t.ok : t.textSecondary, FontRole::Micro);
     } else {
-        p.drawTextMidRight("O  Profile", 194, 25, t.textSecondary, FontRole::Micro);
-        p.drawTextMidRight(remote::profiles[cfg.remoteProfile], 232, 25, t.accentBright, FontRole::Title);
+        const char* prof = remote::profiles[cfg.remoteProfile];
+        const int16_t pw = static_cast<int16_t>(p.textWidth(prof, FontRole::Micro) + 10);
+        p.fillRoundRect(static_cast<int16_t>(232 - pw), 19, pw, 12, 4, t.accentSoft);
+        p.drawTextMidCentered(prof, static_cast<int16_t>(232 - pw / 2), 25, t.accentBright, FontRole::Micro);
+        p.drawTextMidRight("O", static_cast<int16_t>(228 - pw), 25, t.textDim, FontRole::Micro);
     }
     if (page_ == Page::Favorites) {
         bool empty = true;
@@ -265,18 +288,19 @@ void RemoteModule::renderPanel(AppContext& ctx, ui::BandPainter& p) const {
     }
     constexpr const char* labels[] = {"Media","Mouse","Slides","Web","Edit","Desk","Classic","Hack"};
     for (uint8_t i = 0; i < 8; ++i) {
-        const int x = 6 + (i%4)*58, y = 35 + (i/4)*44;
-        if (!p.intersects(y,40)) continue;
+        const int x = 6 + (i % 4) * 58, y = 35 + (i / 4) * 44;
+        if (!p.intersects(y, 40)) continue;
         const bool active = actionGrid_.selected == i;
-        const auto color = active ? t.onAccent : t.textPrimary;
-        const auto sub = active ? t.onAccent : t.textSecondary;
-        p.fillRoundRect(x, y, 54, 40, 6, active ? t.accent : t.surface);
-        if (i == flashSlot_) p.fillRoundRect(x+16, y+5, 22, 2, 1, color);
-        const char number[2] = {char('1'+i),0};
-        p.drawTextMidLeft(number,x+5,y+8,sub,FontRole::Micro);
+        const bool flashed = (i == flashSlot_);
+        const uint16_t bg = flashed ? t.accentBright : (active ? t.accent : t.surface);
+        const auto color = (active || flashed) ? t.onAccent : t.textPrimary;
+        const auto sub = (active || flashed) ? t.onAccent : t.textSecondary;
+        p.fillRoundRect(x, y, 54, 40, 7, bg);
+        const char number[2] = {char('1' + i), 0};
+        p.drawTextMidLeft(number, x + 5, y + 8, (active || flashed) ? t.onAccent : t.textDim, FontRole::Micro);
         if (hub) {
-            drawIcon(p,remote::hubPages[i],x+27,y+13,active ? color : t.accentBright);
-            p.drawTextMidCentered(labels[i],x+27,y+30,color,FontRole::Title);
+            drawIcon(p, remote::hubPages[i], x + 27, y + 14, (active || flashed) ? color : t.accentBright);
+            p.drawTextMidCentered(labels[i], x + 27, y + 31, color, FontRole::Title);
             continue;
         }
         if (hack || prank) {

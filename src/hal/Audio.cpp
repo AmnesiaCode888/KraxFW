@@ -30,33 +30,34 @@ bool Audio::initCodec() {
     // Assert digital/CSM reset, wait briefly, release, then power up CSM.
     if (!wr(0x00, 0x1F)) return false;
     delay(10);
-    wr(0x00, 0x00);
-    wr(0x00, 0x80);
+    bool ok = true;
+    ok &= wr(0x00, 0x00);
+    ok &= wr(0x00, 0x80);
 
     // BCLK-as-MCLK mode: 16 kHz * 32-bit stereo = 64*Fs BCLK -> x4 = 256*Fs internal clock.
-    wr(0x01, 0xBF);
-    wr(0x02, 0x10); // PRE_DIV=0 (/1), PRE_MULTI=2 (x4)
-    wr(0x03, 0x10); // ADC OSR
-    wr(0x04, 0x10); // DAC OSR
-    wr(0x05, 0x00); // ADC/DAC MCLK dividers = /1
-    wr(0x06, 0x03); // BCLK divider (slave ignores)
-    wr(0x07, 0x00); // LRCK div H
-    wr(0x08, 0xFF); // LRCK div L (= 256)
+    ok &= wr(0x01, 0xBF);
+    ok &= wr(0x02, 0x10); // PRE_DIV=0 (/1), PRE_MULTI=2 (x4)
+    ok &= wr(0x03, 0x10); // ADC OSR
+    ok &= wr(0x04, 0x10); // DAC OSR
+    ok &= wr(0x05, 0x00); // ADC/DAC MCLK dividers = /1
+    ok &= wr(0x06, 0x03); // BCLK divider (slave ignores)
+    ok &= wr(0x07, 0x00); // LRCK div H
+    ok &= wr(0x08, 0xFF); // LRCK div L (= 256)
 
     // 32-bit standard I2S frame matches ESP32 slot width cleanly.
-    wr(0x09, 0x10);
-    wr(0x0A, 0x10);
+    ok &= wr(0x09, 0x10);
+    ok &= wr(0x0A, 0x10);
 
     // Power up analog references, DAC core, and speaker/headphone driver.
-    wr(0x0D, 0x01);
-    wr(0x0E, 0x02);
-    wr(0x12, 0x00);
-    wr(0x13, 0x10);
-    wr(0x1C, 0x6A);
-    wr(0x32, volumeToReg(volumePct_));
-    wr(0x37, 0x08);
-    wr(0x44, 0x08);
-    return true;
+    ok &= wr(0x0D, 0x01);
+    ok &= wr(0x0E, 0x02);
+    ok &= wr(0x12, 0x00);
+    ok &= wr(0x13, 0x10);
+    ok &= wr(0x1C, 0x6A);
+    ok &= wr(0x32, volumeToReg(volumePct_));
+    ok &= wr(0x37, 0x08);
+    ok &= wr(0x44, 0x08);
+    return ok;
 }
 
 bool Audio::begin(I2cBus& bus, uint8_t volumePct) {
@@ -144,8 +145,9 @@ void Audio::writeSilence(uint16_t frames) {
         const uint16_t chunk = left > 64 ? 64 : left;
         size_t written = 0;
         i2s_write(kPort, zeros, chunk * 2 * sizeof(int32_t), &written, 0);
-        if (written == 0) break;
-        left = static_cast<uint16_t>(left - chunk);
+        const uint16_t framesWritten = static_cast<uint16_t>(written / (2 * sizeof(int32_t)));
+        if (framesWritten == 0) break;
+        left = static_cast<uint16_t>(left > framesWritten ? left - framesWritten : 0);
     }
 }
 
@@ -171,7 +173,8 @@ void Audio::playTone(uint16_t freqHz, uint16_t durationMs) {
             } else if (frames - idx <= fadeFrames) {
                 env = static_cast<float>(frames - idx) / static_cast<float>(fadeFrames);
             }
-            const int32_t s = static_cast<int32_t>(sinf(phase) * env * 22000.0f) << 16;
+            const int32_t sample16 = static_cast<int32_t>(sinf(phase) * env * 22000.0f);
+            const int32_t s = static_cast<int32_t>(static_cast<uint32_t>(sample16) << 16);
             buf[i * 2] = s;
             buf[i * 2 + 1] = s;
             phase += phaseStep;
@@ -179,12 +182,14 @@ void Audio::playTone(uint16_t freqHz, uint16_t durationMs) {
         }
         size_t written = 0;
         i2s_write(kPort, buf, chunk * 2 * sizeof(int32_t), &written, pdMS_TO_TICKS(10));
-        if (written == 0) break;
-        pos += chunk;
+        const uint32_t framesWritten = static_cast<uint32_t>(written / (2 * sizeof(int32_t)));
+        if (framesWritten == 0) break;
+        pos += framesWritten;
     }
 
+    const uint32_t actualMs = (frames * 1000u) / kSampleRate;
     needsSilence_ = true;
-    toneEndMs_ = millis() + durationMs + 10u;
+    toneEndMs_ = millis() + actualMs + 10u;
 }
 
 void Audio::tick(uint32_t nowMs) {

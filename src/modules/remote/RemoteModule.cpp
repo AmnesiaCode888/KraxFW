@@ -1,20 +1,12 @@
 #include "RemoteModule.hpp"
+#include "core/AnimMath.hpp"
 #include "ui/Layout.hpp"
 #include <cstdio>
 #include <cstring>
 
 namespace krax {
 
-namespace {
-
 using remote::Page;
-
-int8_t pingPongPhase(uint32_t elapsedMs) {
-    const uint32_t p = (elapsedMs / 10u) % 200u;
-    return static_cast<int8_t>(p <= 100u ? p : 200u - p);
-}
-
-} // namespace
 
 void RemoteModule::onEnter(AppContext& ctx) {
     modeIdx_ = 0;
@@ -23,11 +15,9 @@ void RemoteModule::onEnter(AppContext& ctx) {
     btSettingsOpened_ = false;
     closeBtWinDueMs_ = 0;
     stopMacro();
-    consoleLen_ = 0;
-    consoleBuf_[0] = '\0';
+    consoleInput_.clear();
     lastSent_[0] = '\0';
-    urlLen_ = 0;
-    urlBuf_[0] = '\0';
+    urlInput_.clear();
     urlCmdBuf_[0] = '\0';
     battery_ = ctx.hal.power.getBatteryPercent();
     prevUsbMounted_ = ctx.hal.hid.isUsbMounted();
@@ -147,16 +137,21 @@ void RemoteModule::startCommand(AppContext& ctx, const char* cmd, bool fullscree
     ctx.requestDirty(Dirty::StatusBar | Dirty::Content);
 }
 
-void RemoteModule::sendLine(AppContext& ctx, const char* line) {
-    if (!line || !ctx.hal.hid.isConnected()) return;
+bool RemoteModule::sendLine(AppContext& ctx, const char* line) {
+    if (!line || !ctx.hal.hid.isConnected()) return false;
     for (size_t i = 0; line[i] != '\0'; ++i) {
         if (!ctx.hal.hid.sendChar(line[i])) {
             ctx.hal.hid.releaseAll();
             ctx.showToastTone("HID send failed", ToastTone::Warn);
-            return;
+            return false;
         }
     }
-    ctx.hal.hid.sendKey(HidMod::None, HidUsage::Enter, 16);
+    if (!ctx.hal.hid.sendKey(HidMod::None, HidUsage::Enter, 16)) {
+        ctx.hal.hid.releaseAll();
+        ctx.showToastTone("HID send failed", ToastTone::Warn);
+        return false;
+    }
+    return true;
 }
 
 void RemoteModule::tickMacro(AppContext& ctx, uint32_t nowMs) {
@@ -254,8 +249,7 @@ void RemoteModule::executeAction(AppContext& ctx, uint8_t idx) {
             showPage(ctx, Page::Hack);
             break;
         case 3: // Console
-            consoleLen_ = 0;
-            consoleBuf_[0] = '\0';
+            consoleInput_.clear();
             phase_ = Phase::Console;
             ctx.requestDirty(Dirty::Content | Dirty::Footer);
             break;
@@ -336,7 +330,14 @@ void RemoteModule::onTick(AppContext& ctx, uint32_t nowMs) {
         return;
     }
     if (phase_ == Phase::WaitUsb || phase_ == Phase::WaitBle) {
-        if (!hid.isConnected()) return;
+        if (!hid.isConnected()) {
+            if (static_cast<uint32_t>(nowMs - animLastMs_) >= 190u) {
+                animLastMs_ = nowMs;
+                animPhase_ = static_cast<uint8_t>((animPhase_ + 1u) % 12u);
+                ctx.requestDirty(Dirty::Content);
+            }
+            return;
+        }
         hid.releaseAll();
         showPage(ctx, Page::Hub);
         return;
@@ -359,8 +360,9 @@ void RemoteModule::onTick(AppContext& ctx, uint32_t nowMs) {
     }
 
     if ((consumerDown_ || buttons_) && int32_t(nowMs - releaseDue_) >= 0) {
+        const bool hadBtns = buttons_ != 0;
         releasePending(hid);
-        if (drag_) {
+        if (buttons_ == 0 && (drag_ || (hadBtns && page_ == Page::Mouse))) {
             drag_ = false;
             ctx.requestDirty(Dirty::Content);
         }
@@ -406,82 +408,44 @@ ModuleResult RemoteModule::onInput(AppContext& ctx, const KeyEvent& ev) {
     if (macro_ != MacroKind::None) return ModuleResult::Stay;
 
     if (phase_ == Phase::UrlInput) {
-        if (ev.type == KeyEventType::Press && ev.code == KeyCode::Back) {
-            const bool isG0 = (ev.rawByte == 0xFE);
-            const bool isEsc = (ev.row == 0 && ev.col == 0);
-            if (isG0 || isEsc) {
-                phase_ = Phase::Panel;
-                ctx.requestDirty(Dirty::Content | Dirty::Footer);
-                return ModuleResult::Stay;
-            }
-            if (urlLen_ > 0) {
-                urlBuf_[--urlLen_] = '\0';
-                ctx.requestDirty(Dirty::Content);
-            }
-            return ModuleResult::Stay;
-        }
-        if (!ev.isPressOrRepeat()) return ModuleResult::Stay;
-        if (ev.code == KeyCode::Enter) {
-            if (urlLen_ > 0) {
-                const bool hasScheme = (strncmp(urlBuf_, "http://", 7) == 0 ||
-                                        strncmp(urlBuf_, "https://", 8) == 0);
-                snprintf(urlCmdBuf_, sizeof(urlCmdBuf_), "%s%s", hasScheme ? "" : "https://", urlBuf_);
-                snprintf(lastUrl_, sizeof(lastUrl_), "%.31s", urlBuf_);
-                urlLen_ = 0;
-                urlBuf_[0] = '\0';
+        const auto act = urlInput_.handleKey(ev, false);
+        if (act == TextEditAction::Cancel) {
+            phase_ = Phase::Panel;
+            ctx.requestDirty(Dirty::Content | Dirty::Footer);
+        } else if (act == TextEditAction::Submit) {
+            if (!urlInput_.empty()) {
+                const char* raw = urlInput_.c_str();
+                const bool hasScheme = (strncmp(raw, "http://", 7) == 0 ||
+                                        strncmp(raw, "https://", 8) == 0);
+                snprintf(urlCmdBuf_, sizeof(urlCmdBuf_), "%s%s", hasScheme ? "" : "https://", raw);
+                snprintf(lastUrl_, sizeof(lastUrl_), "%.31s", raw);
+                urlInput_.clear();
                 phase_ = Phase::Panel;
                 startCommand(ctx, urlCmdBuf_, false, "Opening site", ToastTone::Ok);
                 ctx.requestDirty(Dirty::Content | Dirty::Footer);
             }
-            return ModuleResult::Stay;
-        }
-        if ((ev.code == KeyCode::Char || ev.code == KeyCode::Space) &&
-            urlLen_ + 1 < sizeof(urlBuf_)) {
-            const char c = (ev.code == KeyCode::Space) ? ' ' : ev.ch;
-            if (c > 32 && c <= 126) {
-                urlBuf_[urlLen_++] = c;
-                urlBuf_[urlLen_] = '\0';
-                ctx.requestDirty(Dirty::Content);
-            }
+        } else if (act == TextEditAction::Changed) {
+            ctx.requestDirty(Dirty::Content);
         }
         return ModuleResult::Stay;
     }
 
     if (phase_ == Phase::Console) {
-        if (ev.type == KeyEventType::Press && ev.code == KeyCode::Back) {
-            const bool isG0 = (ev.rawByte == 0xFE);
-            const bool isEsc = (ev.row == 0 && ev.col == 0);
-            if (isG0 || isEsc) {
-                phase_ = Phase::Panel;
-                ctx.requestDirty(Dirty::Content | Dirty::Footer);
-                return ModuleResult::Stay;
+        const auto act = consoleInput_.handleKey(ev, true);
+        if (act == TextEditAction::Cancel) {
+            phase_ = Phase::Panel;
+            ctx.requestDirty(Dirty::Content | Dirty::Footer);
+        } else if (act == TextEditAction::Submit) {
+            if (!consoleInput_.empty()) {
+                if (sendLine(ctx, consoleInput_.c_str())) {
+                    snprintf(lastSent_, sizeof(lastSent_), "%.31s", consoleInput_.c_str());
+                    consoleInput_.clear();
+                    ctx.showToastTone("Sent", ToastTone::Ok);
+                    ctx.requestDirty(Dirty::Content);
+                }
             }
-            if (consoleLen_ > 0) {
-                consoleBuf_[--consoleLen_] = '\0';
-                ctx.requestDirty(Dirty::Content);
-            }
-            return ModuleResult::Stay;
-        }
-        if (!ev.isPressOrRepeat()) return ModuleResult::Stay;
-        if (ev.code == KeyCode::Enter) {
-            if (consoleLen_ > 0) {
-                sendLine(ctx, consoleBuf_);
-                snprintf(lastSent_, sizeof(lastSent_), "%.31s", consoleBuf_);
-                consoleLen_ = 0;
-                consoleBuf_[0] = '\0';
-                ctx.showToastTone("Sent", ToastTone::Ok);
-                ctx.requestDirty(Dirty::Content);
-            }
-            return ModuleResult::Stay;
-        }
-        if ((ev.code == KeyCode::Char || ev.code == KeyCode::Space) &&
-            consoleLen_ + 1 < sizeof(consoleBuf_)) {
-            const char c = (ev.code == KeyCode::Space) ? ' ' : ev.ch;
-            if (c >= 32 && c <= 126) {
-                consoleBuf_[consoleLen_++] = c;
-                consoleBuf_[consoleLen_] = '\0';
-                ctx.requestDirty(Dirty::Content);
-            }
+        } else if (act == TextEditAction::Changed) {
+            ctx.requestDirty(Dirty::Content);
         }
         return ModuleResult::Stay;
     }
@@ -538,8 +502,7 @@ ModuleResult RemoteModule::onInput(AppContext& ctx, const KeyEvent& ev) {
         openShow(ctx);
     } else if (press && key == 'u' &&
                (page_ == Page::Hub || page_ == Page::Web || page_ == Page::Hack || page_ == Page::Prank)) {
-        urlLen_ = 0;
-        urlBuf_[0] = '\0';
+        urlInput_.clear();
         phase_ = Phase::UrlInput;
         ctx.requestDirty(Dirty::Content | Dirty::Footer);
     } else if (press && (page_ == Page::Hack || page_ == Page::Prank) && (key == 'n' || ev.code == KeyCode::Tab)) {
@@ -577,45 +540,68 @@ void RemoteModule::onRender(AppContext& ctx, ui::BandPainter& p) {
         return;
     }
     if (phase_ == Phase::ModeSelect) {
-        // Two clean side-by-side borderless mode tiles (instant 1 / 2 launch)
-        struct ModeOpt { const char* key; const char* title; const char* sub; Category icon; };
-        const ModeOpt kModes[2] = {
-            {"1", "USB",       "Wire · pair BT", Category::Remote},
-            {"2", "Bluetooth", "Krax-Remote",   Category::Ble},
-        };
+        // Two bold side-by-side connection cards with rich USB-C / BLE icons
+        const bool usbMounted = ctx.hal.hid.isUsbMounted();
         const int16_t tw = 109;
-        const int16_t th = 78;
-        const int16_t gy = ui::Layout::kContentY + 14;
+        const int16_t th = 82;
+        const int16_t gy = ui::Layout::kContentY + 12;
         for (uint8_t i = 0; i < 2; ++i) {
             const ui::Rect r{static_cast<int16_t>(8 + i * (tw + 6)), gy, tw, th};
             const bool sel = (i == modeIdx_);
-            const bool inv = sel && t.invertSelected;
-            p.fillRoundRect(r, 8, inv ? t.accent : (sel ? t.surfaceHi : t.surface));
-            p.drawTextMidRight(kModes[i].key, static_cast<int16_t>(r.right() - 8), static_cast<int16_t>(r.y + 11),
-                               inv ? t.onAccent : (sel ? t.accentBright : t.textDim), ui::FontRole::Micro);
-            ui::drawCategoryIcon(p, kModes[i].icon, r.midX(), static_cast<int16_t>(r.y + 27),
-                                 inv ? t.onAccent : (sel ? t.accentBright : t.textSecondary), 1);
-            p.drawTextMidCentered(kModes[i].title, r.midX(), static_cast<int16_t>(r.y + 47),
-                                  inv ? t.onAccent : (sel ? t.textPrimary : t.textSecondary), ui::FontRole::Title);
-            p.drawTextMidCentered(kModes[i].sub, r.midX(), static_cast<int16_t>(r.y + 62),
-                                  inv ? t.onAccent : t.textSecondary, ui::FontRole::Micro);
+            const uint16_t bg = sel ? t.accent : t.surface;
+            const uint16_t fg = sel ? t.onAccent : t.textPrimary;
+            const uint16_t subFg = sel ? t.onAccent : t.textSecondary;
+            p.fillRoundRect(r, 6, bg);
+
+            // Top-left shortcut badge
+            const char keyStr[2] = {static_cast<char>('1' + i), 0};
+            p.drawTextMidLeft(keyStr, static_cast<int16_t>(r.x + 8), static_cast<int16_t>(r.y + 11),
+                              sel ? t.onAccent : t.textDim, ui::FontRole::Mono);
+
+            // Live READY pill on USB card when cable is already mounted
+            if (i == 0 && usbMounted) {
+                ui::drawBadge(p, t, static_cast<int16_t>(r.right() - 7), static_cast<int16_t>(r.y + 11),
+                              "READY", t.onAccent, t.ok);
+            }
+
+            if (i == 0) {
+                ui::drawUsbPlugIcon(p, r.midX(), static_cast<int16_t>(r.y + 32),
+                                    sel ? t.onAccent : t.accentBright,
+                                    sel ? t.accent : t.bg, usbMounted);
+                p.drawTextMidCentered("USB-C", r.midX(), static_cast<int16_t>(r.y + 56),
+                                      fg, ui::FontRole::Title);
+                p.drawTextMidCentered(usbMounted ? "Cable connected" : "Wire · pair BT",
+                                      r.midX(), static_cast<int16_t>(r.y + 70),
+                                      subFg, ui::FontRole::Micro);
+            } else {
+                ui::drawBleWavesIcon(p, r.midX(), static_cast<int16_t>(r.y + 32),
+                                     sel ? t.onAccent : t.accentBright,
+                                     sel ? t.accentSoft : t.surfaceHi);
+                p.drawTextMidCentered("Bluetooth", r.midX(), static_cast<int16_t>(r.y + 56),
+                                      fg, ui::FontRole::Title);
+                p.drawTextMidCentered("Krax-Remote", r.midX(), static_cast<int16_t>(r.y + 70),
+                                      subFg, ui::FontRole::Micro);
+            }
         }
         return;
     }
 
-    if (phase_ == Phase::WaitUsb || phase_ == Phase::WaitBle) {
-        ui::drawEmptyState(
-            p, t,
-            phase_ == Phase::WaitUsb ? "Plug USB-C cable" : "Waiting for PC...",
-            phase_ == Phase::WaitUsb ? "Host HID autodetect" : "Pair: Krax-Remote",
-            true,
-            phase_ == Phase::WaitUsb ? Category::Remote : Category::Ble);
+    if (phase_ == Phase::WaitUsb) {
+        ui::drawConnectScene(p, t, ui::ConnectScene::UsbWait,
+                             "Plug USB-C cable", "Waiting for PC HID host...",
+                             nullptr, animPhase_);
+        return;
+    }
+    if (phase_ == Phase::WaitBle) {
+        ui::drawConnectScene(p, t, ui::ConnectScene::BlePair,
+                             "Pairing Bluetooth", nullptr,
+                             "Krax-Remote", animPhase_);
         return;
     }
 
     if (phase_ == Phase::UrlInput) {
-        const ui::Rect card{8, ui::Layout::kContentY + 10, ui::Layout::kW - 16, 86};
-        ui::drawCard(p, t, card, false, 8);
+        const ui::Rect card{6, 21, 228, 96};
+        ui::drawCard(p, t, card);
 
         p.drawTextMidLeft("Open URL", static_cast<int16_t>(card.x + 11), static_cast<int16_t>(card.y + 13),
                           t.textSecondary, ui::FontRole::Micro);
@@ -623,15 +609,15 @@ void RemoteModule::onRender(AppContext& ctx, ui::BandPainter& p) {
                            t.warn, ui::FontRole::Micro);
         const ui::Rect input{static_cast<int16_t>(card.x + 10), static_cast<int16_t>(card.y + 26),
                              static_cast<int16_t>(card.w - 20), 26};
-        p.fillRoundRect(input, 5, t.bg);
+        p.fillRoundRect(input, 6, t.bg);
 
         const int16_t maxTextW = static_cast<int16_t>(input.w - 14);
         char shown[72];
-        snprintf(shown, sizeof(shown), "%s_", urlLen_ ? urlBuf_ : "example.com");
+        snprintf(shown, sizeof(shown), "%s_", urlInput_.empty() ? "example.com" : urlInput_.c_str());
         const char* ptr = shown;
         while (*ptr && p.textWidth(ptr, ui::FontRole::Mono) > maxTextW) ++ptr;
         p.drawTextMidLeft(ptr, static_cast<int16_t>(input.x + 7), input.midY(),
-                          urlLen_ ? t.textPrimary : t.textDim, ui::FontRole::Mono);
+                          urlInput_.empty() ? t.textDim : t.textPrimary, ui::FontRole::Mono);
 
         p.drawTextMidLeft("Last", static_cast<int16_t>(card.x + 11), static_cast<int16_t>(card.y + 68),
                           t.textDim, ui::FontRole::Micro);
@@ -642,8 +628,8 @@ void RemoteModule::onRender(AppContext& ctx, ui::BandPainter& p) {
     }
 
     if (phase_ == Phase::Console) {
-        const ui::Rect card{8, ui::Layout::kContentY + 10, ui::Layout::kW - 16, 86};
-        ui::drawCard(p, t, card, false, 8);
+        const ui::Rect card{6, 21, 228, 96};
+        ui::drawCard(p, t, card);
 
         p.drawTextMidLeft("Console", static_cast<int16_t>(card.x + 11), static_cast<int16_t>(card.y + 13),
                           t.textSecondary, ui::FontRole::Micro);
@@ -651,12 +637,12 @@ void RemoteModule::onRender(AppContext& ctx, ui::BandPainter& p) {
                            t.warn, ui::FontRole::Micro);
         const ui::Rect input{static_cast<int16_t>(card.x + 10), static_cast<int16_t>(card.y + 26),
                              static_cast<int16_t>(card.w - 20), 26};
-        p.fillRoundRect(input, 5, t.bg);
+        p.fillRoundRect(input, 6, t.bg);
 
         // Pixel-accurate tail clipping so text always fits inside input box
         const int16_t maxTextW = static_cast<int16_t>(input.w - 14);
         char shown[56];
-        snprintf(shown, sizeof(shown), "> %s_", consoleBuf_);
+        snprintf(shown, sizeof(shown), "> %s_", consoleInput_.c_str());
         const char* ptr = shown;
         while (*ptr && p.textWidth(ptr, ui::FontRole::Mono) > maxTextW) {
             ++ptr;
@@ -708,7 +694,7 @@ const ui::KeyHint* RemoteModule::footerHints(size_t& outCount) const {
         outCount = 3;
         return kMode;
     }
-    static constexpr ui::KeyHint hub[] = {{"1-8","Open"}, {"U","URL"}, {"P","PC"}, {"Esc","Off"}};
+    static constexpr ui::KeyHint hub[] = {{"1-8","Open"}, {"Tab","Fav"}, {"P","PC"}, {"Esc","Off"}};
     static constexpr ui::KeyHint web[] = {{"1-8","Send"}, {"U","URL"}, {"F","Pin"}, {"Esc","Back"}};
     static constexpr ui::KeyHint deck[] = {{"1-8","Send"}, {"F","Pin"}, {"Esc","Back"}};
     static constexpr ui::KeyHint classic[] = {{"1-8","Run"}, {"Esc","Back"}};

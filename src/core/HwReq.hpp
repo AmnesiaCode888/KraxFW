@@ -26,7 +26,7 @@ struct HwSpec {
     bool liveCheck;          // True if software can probe it at runtime
 };
 
-constexpr HwSpec kHwSpecs[] = {
+inline constexpr HwSpec kHwSpecs[] = {
     {HwKind::SubGhz, "Sub-GHz", "CC1101 (433/868MHz)",
      "SPI G40/14/39 · CS G12", "External RF module required", false},
     {HwKind::Nfc, "NFC / RFID", "PN532 NFC module",

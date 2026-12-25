@@ -63,3 +63,23 @@ inline bool extractHeaderValue(const char* packet, const char* headerName, char*
 }
 
 } // namespace krax::lan
+
+namespace krax {
+
+// Cross-module handoff when user picks "Join" from WifiScanModule -> WifiLanModule.
+// Kept in core/ so WiFi modules never include each other's headers.
+struct WifiConnectIntent {
+    bool valid = false;
+    char ssid[33]{};
+    uint8_t auth = 0;
+    uint8_t channel = 0;
+    uint8_t bssid[6]{};
+
+    static WifiConnectIntent& pending() {
+        static WifiConnectIntent s_intent{};
+        return s_intent;
+    }
+    static void clear() { pending() = WifiConnectIntent{}; }
+};
+
+} // namespace krax

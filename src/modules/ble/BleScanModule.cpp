@@ -1,4 +1,5 @@
 #include "BleScanModule.hpp"
+#include "core/AnimMath.hpp"
 #include "core/FinderModel.hpp"
 #include "core/LanModel.hpp"
 #include "ui/Layout.hpp"
@@ -7,18 +8,6 @@
 #include <cstring>
 
 namespace krax {
-
-namespace {
-int8_t pingPongPhase(uint32_t elapsedMs) {
-    const uint32_t p = (elapsedMs / 10u) % 200u;
-    return static_cast<int8_t>(p <= 100u ? p : 200u - p);
-}
-
-void copyBleMac(const NimBLEAddress& addr, uint8_t out[6]) {
-    const uint8_t* m = addr.getNative();
-    for (int i = 0; i < 6; ++i) out[i] = m[5 - i];
-}
-} // namespace
 
 void BleScanModule::onEnter(AppContext& ctx) {
     ctx.hal.hid.stopBle();
@@ -62,7 +51,7 @@ void BleScanModule::startScan(AppContext& ctx) {
     scanning_ = true;
     detailView_ = false;
     scanStartMs_ = millis();
-    lastElapsedSec_ = 0;
+    sceneTick_ = 0;
     scan->start(3, nullptr, false);
     ctx.requestDirty(Dirty::All);
 }
@@ -77,7 +66,7 @@ void BleScanModule::collectResults() {
         auto dev = res.getDevice(i);
         auto& dst = items_[count_];
         dst = BleItem{};
-        copyBleMac(dev.getAddress(), dst.mac);
+        copyReversedMac(dev.getAddress().getNative(), dst.mac);
         dst.rssi = static_cast<int8_t>(dev.getRSSI());
         dst.addrType = static_cast<uint8_t>(dev.getAddressType());
 
@@ -100,7 +89,8 @@ void BleScanModule::collectResults() {
                 dst.mfgId = sig.mfgId;
                 if (mfg.size() > 2) {
                     sig.mfgData = reinterpret_cast<const uint8_t*>(mfg.data() + 2);
-                    sig.mfgLen = static_cast<uint8_t>(mfg.size() - 2);
+                    const size_t extra = mfg.size() - 2;
+                    sig.mfgLen = extra > 255 ? 255 : static_cast<uint8_t>(extra);
                 }
             }
         }
@@ -179,9 +169,9 @@ void BleScanModule::onTick(AppContext& ctx, uint32_t nowMs) {
         ctx.requestDirty(Dirty::All);
         return;
     }
-    const uint8_t elapsedSec = static_cast<uint8_t>((nowMs - scanStartMs_) / 1000u);
-    if (elapsedSec != lastElapsedSec_) {
-        lastElapsedSec_ = elapsedSec;
+    const uint8_t step = static_cast<uint8_t>((nowMs - scanStartMs_) / 100u);
+    if (step != sceneTick_) {
+        sceneTick_ = step;
         ctx.requestDirty(Dirty::Content);
     }
 }
@@ -235,42 +225,61 @@ void BleScanModule::onRender(AppContext& ctx, ui::BandPainter& p) {
 
     if (scanning_) {
         char sub[28];
-        snprintf(sub, sizeof(sub), "Fingerprinting · %us", static_cast<unsigned>(lastElapsedSec_));
-        ui::drawEmptyState(p, t, "Scanning BLE...", sub, true, Category::Ble);
+        snprintf(sub, sizeof(sub), "Fingerprinting · %us", static_cast<unsigned>(sceneTick_ / 10u));
+        ui::drawConnectScene(p, t, ui::ConnectScene::BleScan,
+                             "Scanning BLE...", sub, nullptr,
+                             static_cast<uint8_t>(sceneTick_ % 12u));
         return;
     }
 
     if (detailView_ && list_.selected < count_) {
         const auto& dev = items_[list_.selected];
-        const ui::Rect card{6, ui::Layout::kContentY + 4, ui::Layout::kW - 12, 98};
-        ui::drawCard(p, t, card, false, 8);
+        const int16_t topY = static_cast<int16_t>(ui::Layout::kContentY + 4);
 
-        const char* typeBadge = classifier::kindBadge(dev.kind);
-        const int16_t badgeW = static_cast<int16_t>(p.textWidth(typeBadge, ui::FontRole::Micro) + 14);
-        ui::drawBadge(p, t, card.right() - 8, card.y + 12, typeBadge, t.accentBright, t.accentSoft);
-        p.drawTextEllipsized(dev.name, card.x + 10, card.y + 12,
-                             static_cast<int16_t>(card.w - 24 - badgeW), t.textPrimary, ui::FontRole::Title);
-        p.drawHLine(card.x + 10, card.y + 24, card.w - 20, t.divider);
+        const ui::Rect headCard{6, topY, ui::Layout::kW - 12, 36};
+        if (p.intersects(headCard.y, headCard.h)) {
+            ui::drawCard(p, t, headCard);
+            const char* typeBadge = classifier::kindBadge(dev.kind);
+            const int16_t badgeW = static_cast<int16_t>(p.textWidth(typeBadge, ui::FontRole::Micro) + 14);
+            ui::drawDeviceKindIcon(p, dev.kind, static_cast<int16_t>(headCard.x + 14),
+                                   static_cast<int16_t>(headCard.y + 13), t.accentBright);
+            ui::drawBadge(p, t, static_cast<int16_t>(headCard.right() - 10),
+                          static_cast<int16_t>(headCard.y + 13), typeBadge, t.accentBright, t.accentSoft);
+            p.drawTextEllipsized(dev.name, static_cast<int16_t>(headCard.x + 26),
+                                 static_cast<int16_t>(headCard.y + 13),
+                                 static_cast<int16_t>(headCard.w - 40 - badgeW),
+                                 t.textPrimary, ui::FontRole::Title);
 
-        char guessBuf[32];
-        snprintf(guessBuf, sizeof(guessBuf), "%s (%u%%)", dev.modelHint, static_cast<unsigned>(dev.confidence));
-        ui::drawKeyValueRow(p, t, card.x + 10, card.y + 36, card.w - 20, "Guess", guessBuf, t.accentBright);
-        ui::drawKeyValueRow(p, t, card.x + 10, card.y + 50, card.w - 20, "Why", dev.reason, t.textPrimary);
+            ui::drawSignalBars(p, t, static_cast<int16_t>(headCard.x + 10),
+                               static_cast<int16_t>(headCard.y + 30), dev.rssi, true, false);
+            char rfLine[36];
+            snprintf(rfLine, sizeof(rfLine), "%d dBm · %s · 0x%04X",
+                     static_cast<int>(dev.rssi), dev.addrType == 0 ? "PUB" : "RND",
+                     static_cast<unsigned>(dev.mfgId));
+            p.drawTextMidLeft(rfLine, static_cast<int16_t>(headCard.x + 26),
+                              static_cast<int16_t>(headCard.y + 27), t.textSecondary, ui::FontRole::Mono);
+        }
 
-        char macBuf[18];
-        lan::formatMac(macBuf, dev.mac);
-        ui::drawKeyValueRow(p, t, card.x + 10, card.y + 64, card.w - 20, "MAC", macBuf,
-                            dev.addrType == 0 ? t.textSecondary : t.warn);
-
-        char sigBuf[34];
-        snprintf(sigBuf, sizeof(sigBuf), "%d dBm · %s · Mfg 0x%04X",
-                 static_cast<int>(dev.rssi), dev.addrType == 0 ? "PUB" : "RND",
-                 static_cast<unsigned>(dev.mfgId));
-        ui::drawKeyValueRow(p, t, card.x + 10, card.y + 78, card.w - 20, "RF", sigBuf, t.textSecondary);
-
-        char extra[32];
-        snprintf(extra, sizeof(extra), "Services: %u  (F to locate)", static_cast<unsigned>(dev.svcCount));
-        p.drawTextEllipsized(extra, card.x + 10, card.y + 91, card.w - 20, t.textDim, ui::FontRole::Micro);
+        const ui::Rect infoCard{6, static_cast<int16_t>(topY + 41), ui::Layout::kW - 12, 56};
+        if (p.intersects(infoCard.y, infoCard.h)) {
+            ui::drawCard(p, t, infoCard);
+            const int16_t x = static_cast<int16_t>(infoCard.x + 10);
+            const int16_t w = static_cast<int16_t>(infoCard.w - 20);
+            char guessBuf[32];
+            snprintf(guessBuf, sizeof(guessBuf), "%s (%u%%)", dev.modelHint, static_cast<unsigned>(dev.confidence));
+            ui::drawKeyValueRow(p, t, x, static_cast<int16_t>(infoCard.y + 11), w,
+                                "Guess", guessBuf, t.accentBright);
+            ui::drawKeyValueRow(p, t, x, static_cast<int16_t>(infoCard.y + 24), w,
+                                "Why", dev.reason, t.textPrimary);
+            char macBuf[18];
+            lan::formatMac(macBuf, dev.mac);
+            ui::drawKeyValueRow(p, t, x, static_cast<int16_t>(infoCard.y + 36), w,
+                                "MAC", macBuf, dev.addrType == 0 ? t.textSecondary : t.warn);
+            char extra[32];
+            snprintf(extra, sizeof(extra), "Svc %u · Press F to locate", static_cast<unsigned>(dev.svcCount));
+            p.drawTextEllipsized(extra, x, static_cast<int16_t>(infoCard.y + 48), w,
+                                 t.textDim, ui::FontRole::Micro);
+        }
         return;
     }
 
@@ -279,9 +288,9 @@ void BleScanModule::onRender(AppContext& ctx, ui::BandPainter& p) {
         return;
     }
 
-    const int16_t startY = ui::Layout::kContentY + 3;
-    const int16_t rowH = 19;
-    const int16_t gap = 1;
+    const int16_t startY = ui::Layout::kPanel.y;
+    const int16_t rowH = ui::Layout::kRowH;
+    const int16_t gap = ui::Layout::kRowGap;
     const bool showScroll = count_ > list_.visibleRows;
     const int16_t rowW = static_cast<int16_t>(ui::Layout::kW - (showScroll ? 16 : 12));
 
@@ -290,37 +299,31 @@ void BleScanModule::onRender(AppContext& ctx, ui::BandPainter& p) {
         if (idx >= count_) break;
         const auto& dev = items_[idx];
         const bool sel = (idx == list_.selected);
-        const bool inv = sel && t.invertSelected;
         const ui::Rect r{6, static_cast<int16_t>(startY + v * (rowH + gap)), rowW, rowH};
+        if (!p.intersects(r.y, r.h)) continue;
         const int16_t cy = r.midY();
 
-        if (sel) {
-            p.fillRoundRect(r, 5, inv ? t.accent : t.surfaceAlt);
-            if (!inv) {
-                p.fillRoundRect(static_cast<int16_t>(r.x + 1), static_cast<int16_t>(r.y + 4),
-                                2, static_cast<int16_t>(r.h - 8), 1, t.accentBright);
-            }
-        }
+        p.fillRoundRect(r, 6, sel ? t.accent : t.surface);
 
         ui::drawSignalBars(p, t, static_cast<int16_t>(r.x + 8), static_cast<int16_t>(cy + 4),
-                           dev.rssi, sel && !inv);
+                           dev.rssi, true, sel);
 
         char rssiBuf[8];
         snprintf(rssiBuf, sizeof(rssiBuf), "%d", static_cast<int>(dev.rssi));
         const int16_t rssiRight = static_cast<int16_t>(r.right() - 6);
         p.drawTextMidRight(rssiBuf, rssiRight, cy,
-                           inv ? t.onAccent : (sel ? t.accentBright : t.textDim), ui::FontRole::Mono);
+                           sel ? t.onAccent : t.textSecondary, ui::FontRole::Mono);
 
         const char* badge = classifier::kindBadge(dev.kind);
         const int16_t badgeRight = static_cast<int16_t>(rssiRight - p.textWidth(rssiBuf, ui::FontRole::Mono) - 7);
         p.drawTextMidRight(badge, badgeRight, cy,
-                           inv ? t.onAccent : (dev.kind != DeviceKind::Unknown ? t.accentBright : t.textDim),
+                           sel ? t.onAccent : (dev.kind != DeviceKind::Unknown ? t.accentBright : t.textDim),
                            ui::FontRole::Micro);
 
         const int16_t textRight = static_cast<int16_t>(badgeRight - p.textWidth(badge, ui::FontRole::Micro) - 6);
         const int16_t textX = static_cast<int16_t>(r.x + 25);
         p.drawTextEllipsized(dev.name, textX, cy, static_cast<int16_t>(textRight - textX),
-                             inv ? t.onAccent : (sel ? t.textPrimary : t.textSecondary),
+                             sel ? t.onAccent : t.textPrimary,
                              (dev.named || dev.confidence >= 40)
                                  ? (sel ? ui::FontRole::Title : ui::FontRole::Body)
                                  : ui::FontRole::Mono);
@@ -328,7 +331,7 @@ void BleScanModule::onRender(AppContext& ctx, ui::BandPainter& p) {
 
     if (showScroll) {
         ui::drawScrollbar(p, t, ui::Layout::kW - 6, static_cast<int16_t>(startY + 2), 95,
-                          list_.count, list_.visibleRows, list_.scrollOffset);
+                          list_.count, list_.visibleRows, list_.scrollOffset, true);
     }
 }
 
@@ -342,6 +345,11 @@ void BleScanModule::onExit(AppContext& ctx) {
 }
 
 const ui::KeyHint* BleScanModule::footerHints(size_t& outCount) const {
+    if (scanning_) {
+        static constexpr ui::KeyHint cancel[] = {{"Esc", "Cancel"}};
+        outCount = 1;
+        return cancel;
+    }
     if (detailView_) {
         static constexpr ui::KeyHint kDetail[] = {{"F", "Find"}, {"Tab", "Scan"}, {"Esc", "List"}};
         outCount = 3;

@@ -16,4 +16,6 @@ __pycache__/
 
 # Local sync / scratch folders
 weppy-project-sync/
+krax/
+desingskills/
 *.log

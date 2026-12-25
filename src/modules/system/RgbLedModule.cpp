@@ -62,6 +62,7 @@ void RgbLedModule::onExit(AppContext& ctx) {
 
 void RgbLedModule::applyPreset(uint8_t idx) {
     if (idx >= kPresetCount) return;
+    pulse_.start(millis());
     const auto& p = kPresets[idx];
     if (!p.rainbow) {
         neopixelWrite(BoardPins::kRgbLed, p.r, p.g, p.b);
@@ -69,7 +70,7 @@ void RgbLedModule::applyPreset(uint8_t idx) {
 }
 
 void RgbLedModule::onTick(AppContext& ctx, uint32_t nowMs) {
-    (void)ctx;
+    if (pulse_.advance(nowMs)) ctx.requestDirty(Dirty::Content);
     if (!kPresets[sel_].rainbow) return;
     if ((nowMs - lastAnimMs_) >= 35u) {
         lastAnimMs_ = nowMs;
@@ -77,6 +78,7 @@ void RgbLedModule::onTick(AppContext& ctx, uint32_t nowMs) {
         uint8_t r = 0, g = 0, b = 0;
         hueToRgb(hue_, r, g, b);
         neopixelWrite(BoardPins::kRgbLed, r, g, b);
+        if ((hue_ % 18u) == 0u) ctx.requestDirty(Dirty::Content);
     }
 }
 
@@ -91,11 +93,11 @@ ModuleResult RgbLedModule::onInput(AppContext& ctx, const KeyEvent& ev) {
         return ModuleResult::Stay;
     }
 
-    if (ev.code == KeyCode::Left) {
+    if (ev.isLeft()) {
         sel_ = static_cast<uint8_t>((sel_ + kPresetCount - 1u) % kPresetCount);
-    } else if (ev.code == KeyCode::Right || ev.code == KeyCode::Tab) {
+    } else if (ev.isRight() || ev.code == KeyCode::Tab) {
         sel_ = static_cast<uint8_t>((sel_ + 1u) % kPresetCount);
-    } else if (ev.code == KeyCode::Up || ev.code == KeyCode::Down) {
+    } else if (ev.isUp() || ev.isDown()) {
         sel_ = static_cast<uint8_t>((sel_ + 4u) % kPresetCount);
     } else {
         return ModuleResult::Stay;
@@ -107,9 +109,9 @@ ModuleResult RgbLedModule::onInput(AppContext& ctx, const KeyEvent& ev) {
 
 void RgbLedModule::onRender(AppContext& ctx, ui::BandPainter& p) {
     const auto& t = ctx.getTheme(ctx.config);
-    static constexpr int16_t kGridX = 7;
+    static constexpr int16_t kGridX = 6;
     static constexpr int16_t kGridY = ui::Layout::kContentY + 6;
-    static constexpr int16_t kTileW = 53;
+    static constexpr int16_t kTileW = 54;
     static constexpr int16_t kTileH = 45;
     static constexpr int16_t kGap = 4;
 
@@ -123,19 +125,45 @@ void RgbLedModule::onRender(AppContext& ctx, ui::BandPainter& p) {
             kTileH,
         };
         const bool sel = (i == sel_);
-        const bool inv = sel && t.invertSelected;
+        if (!p.intersects(r.y, r.h)) continue;
+        p.fillRoundRect(r, 6, sel ? t.accent : t.surface);
 
-        p.fillRoundRect(r, 6, inv ? t.accent : (sel ? t.surfaceHi : t.surface));
+        const char numStr[2] = {static_cast<char>('1' + i), 0};
+        p.drawTextMidLeft(numStr, static_cast<int16_t>(r.x + 5), static_cast<int16_t>(r.y + 8),
+                          sel ? t.onAccent : t.textDim, ui::FontRole::Micro);
 
+        if (sel && pulse_.frame < 4) {
+            const int radius = 9 + pulse_.frame;
+            p.drawCircle(r.midX(), r.y + 18, radius, t.onAccent);
+        }
         const auto& pr = kPresets[i];
-        const uint16_t sw = pr.rainbow ? t.accentBright : ui::rgb565(
-            static_cast<uint8_t>(pr.r > 127 ? 255 : pr.r * 2),
-            static_cast<uint8_t>(pr.g > 127 ? 255 : pr.g * 2),
-            static_cast<uint8_t>(pr.b > 127 ? 255 : pr.b * 2));
-        ui::drawColorSwatch(p, r.midX(), static_cast<int16_t>(r.y + 16), sel ? 6 : 5, sw);
+        if (pr.rainbow) {
+            uint8_t rr = 0, rg = 0, rb = 0;
+            hueToRgb(hue_, rr, rg, rb);
+            const uint16_t liveCol = ui::rgb565(
+                static_cast<uint8_t>(rr > 127 ? 255 : rr * 2),
+                static_cast<uint8_t>(rg > 127 ? 255 : rg * 2),
+                static_cast<uint8_t>(rb > 127 ? 255 : rb * 2));
+            if (sel) {
+                p.fillCircle(r.midX(), static_cast<int16_t>(r.y + 18), 7, t.onAccent);
+                p.fillCircle(r.midX(), static_cast<int16_t>(r.y + 18), 5, liveCol);
+            } else {
+                p.fillCircle(static_cast<int16_t>(r.midX() - 6), static_cast<int16_t>(r.y + 18), 3, ui::rgb565(0xEF, 0x44, 0x44));
+                p.fillCircle(r.midX(), static_cast<int16_t>(r.y + 18), 3, ui::rgb565(0x22, 0xC5, 0x5E));
+                p.fillCircle(static_cast<int16_t>(r.midX() + 6), static_cast<int16_t>(r.y + 18), 3, ui::rgb565(0x3B, 0x82, 0xF6));
+            }
+        } else {
+            const uint16_t sw = ui::rgb565(
+                static_cast<uint8_t>(pr.r > 127 ? 255 : pr.r * 2),
+                static_cast<uint8_t>(pr.g > 127 ? 255 : pr.g * 2),
+                static_cast<uint8_t>(pr.b > 127 ? 255 : pr.b * 2));
+            if (sel) p.fillCircle(r.midX(), static_cast<int16_t>(r.y + 18), 7, t.onAccent);
+            else if (i == 0) p.drawCircle(r.midX(), static_cast<int16_t>(r.y + 18), 6, t.textDim);
+            ui::drawColorSwatch(p, r.midX(), static_cast<int16_t>(r.y + 18), 5, sw);
+        }
 
-        p.drawTextMidCentered(pr.name, r.midX(), static_cast<int16_t>(r.y + 34),
-                              inv ? t.onAccent : (sel ? t.textPrimary : t.textSecondary),
+        p.drawTextMidCentered(pr.name, r.midX(), static_cast<int16_t>(r.y + 35),
+                              sel ? t.onAccent : t.textPrimary,
                               ui::FontRole::Micro);
     }
 }

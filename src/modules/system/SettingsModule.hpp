@@ -1,31 +1,32 @@
 #pragma once
 
-#include "core/NavModel.hpp"
-#include "modules/IModule.hpp"
+#include "ui/Components.hpp"
+#include "ui/Screen.hpp"
 #include <cstdint>
 
 namespace krax {
 
-// Borderless NVS settings editor: inline slider, theme swatch, toggles, inline confirm, auto-save.
-class SettingsModule final : public IModule {
+// Borderless NVS settings editor built on ui::FormView + SettingsService + live 3x4 Theme Gallery.
+class SettingsModule final : public ui::Screen {
 public:
-    void onEnter(AppContext& ctx) override;
-    void onTick(AppContext& ctx, uint32_t nowMs) override;
-    ModuleResult onInput(AppContext& ctx, const KeyEvent& ev) override;
-    void onRender(AppContext& ctx, ui::BandPainter& p) override;
+    void onMount(ui::UiHost& host) override;
+    void onTick(ui::UiHost& host, uint32_t nowMs) override;
+    ui::ScreenResult onAction(ui::UiHost& host, const ui::InputAction& action) override;
+    void onDraw(const ui::UiHost& host, ui::BandPainter& p) override;
 
-    const char* screenTitle() const override { return "Settings"; }
+    const char* title() const override { return themePicker_ ? "Themes" : "Settings"; }
+    bool statusChip(const ui::UiHost& host, char* out, size_t maxLen, uint16_t& outColor) const override;
     const ui::KeyHint* footerHints(size_t& outCount) const override;
 
 private:
-    void adjustItem(AppContext& ctx, uint16_t idx, int8_t dir);
+    void openThemePicker(ui::UiHost& host);
+    ui::ScreenResult handleThemePicker(ui::UiHost& host, const ui::InputAction& action);
+    void drawThemePicker(const ui::UiHost& host, ui::BandPainter& p) const;
 
-    static constexpr uint16_t kItemCount = 9;
-    static constexpr uint16_t kVisibleRows = 5;
-
-    ListWindow list_{};
-    uint16_t pendingConfirmIdx_ = 0xFFFF;
-    uint32_t confirmUntilMs_ = 0;
+    ui::FormView form_{};
+    ui::UiHost* host_ = nullptr; // Used briefly for dynamic footerHints signature compatibility
+    bool themePicker_ = false;
+    uint8_t savedThemeIdx_ = 0;
 };
 
 } // namespace krax

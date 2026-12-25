@@ -46,7 +46,7 @@ private:
     bool scanning_ = false;
     bool detailView_ = false;
     uint32_t scanStartMs_ = 0;
-    uint8_t lastElapsedSec_ = 0;
+    uint8_t sceneTick_ = 0;
     ListWindow list_{};
 };
 

@@ -34,6 +34,7 @@ private:
     void unlock();
 
     TwoWire* wire_ = nullptr;
+    StaticSemaphore_t mutexBuf_{};
     SemaphoreHandle_t mutex_ = nullptr;
 };
 

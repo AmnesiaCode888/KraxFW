@@ -1,6 +1,7 @@
 #pragma once
 
 #include "modules/IModule.hpp"
+#include "core/AnimMath.hpp"
 #include <cstdint>
 
 namespace krax {
@@ -18,6 +19,7 @@ public:
     const ui::KeyHint* footerHints(size_t& outCount) const override;
 
 private:
+    ActionPulse pulse_{};
     void applyPreset(uint8_t idx);
 
     uint8_t sel_ = 1; // Default to Krax Blue preview

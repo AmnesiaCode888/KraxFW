@@ -64,14 +64,15 @@ class FontSpec:
     gamma: float = 0.85  # Slight boost keeps thin 9-11px strokes crisp on ST7789V2 IPS
 
 
-# Network names use these two faces in normal and selected rows.
+# Network names and UI labels use full ASCII + UI symbols + Cyrillic.
 NAME_CPS = sorted(BASE_CPS + [0x401, 0x451] + list(range(0x410, 0x450)))
 SPECS: List[FontSpec] = [
-    FontSpec("kFontMicro", "DejaVuSans.ttf", 9, BASE_CPS, gamma=0.80),
-    FontSpec("kFontBody", "DejaVuSans.ttf", 11, NAME_CPS, gamma=0.82),
-    FontSpec("kFontTitle", "DejaVuSans-Bold.ttf", 11, NAME_CPS, gamma=0.88),
-    FontSpec("kFontMono", "DejaVuSansMono.ttf", 9, BASE_CPS, gamma=0.78),
-    FontSpec("kFontHero", "DejaVuSans-Bold.ttf", 22, HERO_CPS, gamma=0.95),
+    FontSpec("kFontMicro",   "NotoSans-Regular.ttf", 9,  NAME_CPS, gamma=0.80),
+    FontSpec("kFontBody",    "NotoSans-Regular.ttf", 11, NAME_CPS, gamma=0.82),
+    FontSpec("kFontTitle",   "NotoSans-Bold.ttf",    11, NAME_CPS, gamma=0.86),
+    FontSpec("kFontHeading", "Rubik-Bold.ttf",       15, HERO_CPS, gamma=0.90),
+    FontSpec("kFontMono",    "CascadiaMono.ttf",     9,  BASE_CPS, gamma=0.78),
+    FontSpec("kFontHero",    "Rubik-Bold.ttf",       22, HERO_CPS, gamma=0.94),
 ]
 
 
@@ -82,6 +83,16 @@ def pack_4bit(alpha_bytes: List[int]) -> bytes:
         lo = alpha_bytes[i + 1] & 0x0F if i + 1 < len(alpha_bytes) else 0
         out.append((hi << 4) | lo)
     return bytes(out)
+
+
+def arrow_pixels(cp: int) -> bytes:
+    # Some bundled fonts map all four arrows to the same missing-glyph box.
+    rows = (0b0001000, 0b0011100, 0b0110110, 0b1100011, 0, 0, 0)
+    ink = {(x, y) for y, row in enumerate(rows) for x in range(7) if row & (64 >> x)}
+    ink.update((3, y) for y in range(7))
+    for _ in range((cp - 0x2191) % 4):
+        ink = {(6 - y, x) for x, y in ink}
+    return pack_4bit([15 if (x, y) in ink else 0 for y in range(7) for x in range(7)])
 
 
 def build_font(spec: FontSpec) -> Tuple[int, int, int, List[GlyphSpec], bytes]:
@@ -102,6 +113,11 @@ def build_font(spec: FontSpec) -> Tuple[int, int, int, List[GlyphSpec], bytes]:
     blob = bytearray()
 
     for cp in sorted(set(spec.codepoints)):
+        if 0x2190 <= cp <= 0x2193:
+            packed = arrow_pixels(cp)
+            glyphs.append(GlyphSpec(cp, 7, 7, 8, 0, -4 - cap_height // 2, len(blob), packed))
+            blob.extend(packed)
+            continue
         ch = chr(cp)
         adv_f = font.getlength(ch)
         x_adv = max(1, int(round(adv_f)))
@@ -223,6 +239,7 @@ struct SmoothFont {
 extern const SmoothFont kFontMicro;
 extern const SmoothFont kFontBody;
 extern const SmoothFont kFontTitle;
+extern const SmoothFont kFontHeading;
 extern const SmoothFont kFontMono;
 extern const SmoothFont kFontHero;
 

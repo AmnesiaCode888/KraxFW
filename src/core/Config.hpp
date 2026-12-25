@@ -6,13 +6,13 @@ namespace krax {
 
 struct AppConfig {
     static constexpr uint16_t kSchemaVersion = 4;
-    static constexpr uint8_t kThemeCount = 6;
+    static constexpr uint8_t kThemeCount = 12;
     static constexpr uint8_t kHomeStyleCount = 4;
 
     uint16_t version = kSchemaVersion;
     uint8_t brightness = 90;      // 15..100 %
     uint16_t dimTimeoutSec = 0;   // 0 = disabled by default (15..300 s optional)
-    uint8_t themeIndex = 0;       // 0 = Krax Blue (default), 4 = Mono, 5 = Light
+    uint8_t themeIndex = 0;       // 0 = Krax Blue (default) .. 10 = Mono, 11 = Light
     bool showHeapHud = false;     // Compact free KB indicator in status bar
     bool keyLegendNav = true;     // Allow bare ; . , / keys for menu navigation
 

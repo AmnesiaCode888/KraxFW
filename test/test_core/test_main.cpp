@@ -1,6 +1,7 @@
 #include "core/NavModel.hpp"
 #include "core/DeviceClassifier.hpp"
 #include "core/FinderModel.hpp"
+#include "core/SignalMap.hpp"
 #include "core/LanModel.hpp"
 #include "core/HomeModel.hpp"
 #include "core/HwReq.hpp"
@@ -169,7 +170,7 @@ static void testHome() {
     config.homeStyle = 3;
     config.sanitize();
     assert(config.themeIndex == 5 && config.homeStyle == 3 && config.version == 4);
-    config.themeIndex = 6;
+    config.themeIndex = AppConfig::kThemeCount;
     config.homeStyle = 99;
     config.sanitize();
     assert(config.themeIndex == 0 && config.homeStyle == 0);
@@ -413,6 +414,42 @@ static void testSignals() {
         assert(!(c.protocol == Protocol::Samsung && c.address == 7 && c.command == 0x12));
         assert(!(c.protocol == Protocol::Sony && c.address == 1 && c.command == 0x10));
     }
+
+    // Universal 6-device hub: TV, PROJ, A/C, AUD, LED, FAN.
+    for (uint8_t k = 0; k < kDeviceKindCount; ++k) {
+        const auto kind = static_cast<ir::DeviceKind>(k);
+        assert(deviceProfileCount(kind) >= 2);
+        for (uint8_t brand = 0; brand < deviceProfileCount(kind); ++brand) {
+            assert(deviceBrandName(kind, brand) != nullptr);
+            for (uint8_t slot = 0; slot < 8; ++slot) {
+                const Code code = deviceSlotCode(kind, brand, slot);
+                if (code.command == 0xFF) continue; // N/A slot
+                size_t n = 0;
+                assert(encode(code, false, [&](bool a, uint16_t x, bool b2, uint16_t y) {
+                    assert(a != b2 && x && x < 32768 && y && y < 32768);
+                    ++n;
+                }));
+                assert(n <= kMaxItems);
+            }
+        }
+    }
+    // Check exact item counts for new protocols: Sony15 (48), Coolix24 (50), Midea48 (50).
+    {
+        size_t n = 0;
+        assert(encode(sony15(0x54, 0x15), false, [&](bool, uint16_t, bool, uint16_t) { ++n; }));
+        assert(n == 48);
+        n = 0;
+        assert(encode(coolix(0xB27B, 0xE0), false, [&](bool, uint16_t, bool, uint16_t) { ++n; }));
+        assert(n == 50);
+        n = 0;
+        assert(encode(midea(0xB2BF, 0x40), false, [&](bool, uint16_t, bool, uint16_t) { ++n; }));
+        assert(n == 50);
+    }
+    DeviceBurst db;
+    db.start(ir::DeviceKind::Projector, 0, 500);
+    assert(db.running && db.total == 5 && db.due(500));
+    db.delivered(500);
+    assert(!db.due(554) && db.due(555));
 }
 
 static void testHackShow() {
@@ -579,7 +616,106 @@ static void testDeviceFinderCore() {
     }
 }
 
+static void testSignalMap() {
+    using State = SignalMap::State;
+    SignalMap map;
+    assert(!map.started() && !map.update(10, 1, -30));
+    map.begin(42, 0);
+    assert(map.state() == State::Sampling && map.bestX() == -1);
+    // A cached result, a late result and malformed RSSI must all be ignored.
+    assert(!map.update(50, 42, -50));
+    assert(!map.update(70, 41, -48));
+    assert(!map.update(80, 43, 0));
+    assert(!map.update(90, 43, -127));
+    assert(map.update(100, 43, -72));
+    assert(!map.update(110, 43, -30) && map.progress() == 1);
+    assert(map.update(200, 44, -15));
+    assert(map.value(6, 4) == SignalMap::empty);
+    assert(map.update(300, 45, -70));
+    assert(map.state() == State::Saved && map.value(6, 4) == -70);
+    assert(!map.update(400, 46, -100) && map.value(6, 4) == -70);
+
+    // Repeated steps discard partial batches and ignore the sweep already in flight.
+    assert(map.move(1, 0, 47, 410));
+    assert(!map.update(430, 47, -20));
+    assert(map.update(500, 48, -22));
+    assert(map.move(0, -1, 49, 520));
+    assert(!map.update(600, 49, -30));
+    assert(map.value(7, 4) == SignalMap::empty && map.progress() == 0);
+    assert(map.update(700, 50, -55));
+    assert(map.update(800, 51, -54));
+    assert(!map.update(5799, 52));
+    assert(map.update(5800, 52) && map.state() == State::Lost);
+    assert(map.progress() == 0 && map.bestX() == 6);
+    assert(map.update(5900, 53, -46));
+    assert(map.update(6000, 54, -45));
+    assert(map.state() == State::Sampling);
+    assert(map.update(6100, 55, -47));
+    assert(map.bestX() == 7 && map.bestY() == 3 && map.value(7, 3) == -46);
+    assert(map.update(11100, 56) && map.state() == State::Lost);
+    assert(map.update(11200, 57, -100) && map.state() == State::Saved);
+    assert(map.value(7, 3) == -46);
+
+    // A retry preserves the prior reading until the replacement is complete.
+    map.resume(58, 11300);
+    assert(map.update(11400, 59, -90));
+    assert(map.value(7, 3) == -46);
+    assert(map.update(11500, 60, -92));
+    assert(map.update(11600, 61, -91));
+    assert(map.bestX() == 6 && map.bestY() == 4 && map.value(7, 3) == -91);
+    map.resume(62, 11700);
+    for (uint32_t i = 1; i <= 3; ++i) assert(map.update(11700 + i, 62 + i, -70));
+    assert(map.bestX() == 6 && map.bestY() == 4);
+
+    // Exercise every cell and boundary, including return visits on a new grid.
+    map.begin(65, 12000);
+    assert(map.bestX() == -1 && map.value(7, 3) == SignalMap::empty);
+    assert(!map.move(1, 1, 65, 12000) && !map.move(0, 0, 65, 12000));
+    while (map.move(-1, 0, 65, 12000)) {}
+    while (map.move(0, -1, 65, 12000)) {}
+    assert(map.x() == 0 && map.y() == 0);
+    uint32_t seq = 65;
+    for (int j = 0; j < SignalMap::rows; ++j) {
+        const int dx = (j % 2 == 0) ? 1 : -1;
+        for (int i = 0; i < SignalMap::cols; ++i) {
+            for (int k = 0; k < 3; ++k) {
+                ++seq;
+                assert(map.update(12000 + seq, seq, -100 + i + j));
+            }
+            assert(map.value(map.x(), j) == -100 + i + j);
+            assert(map.move(dx, 0, seq, 12000 + seq) == (i + 1 < SignalMap::cols));
+        }
+        assert(map.move(0, 1, seq, 12000 + seq) == (j + 1 < SignalMap::rows));
+    }
+    assert(map.bestX() == 12 && map.bestY() == 8);
+    map.invalidate();
+    assert(!map.started() && map.value(12, 8) == SignalMap::empty);
+
+    // Both counters can wrap independently.
+    map.resume(0xfffffffeu, 0xffffff00u);
+    assert(map.update(0xffffff80u, 0xffffffffu, -60));
+    assert(map.update(10, 0, -61));
+    assert(!map.update(20, 0xffffffffu, -99));
+    assert(map.update(50, 1, -62) && map.value(6, 4) == -61);
+    assert(map.update(5050, 2, -60, 5000) && map.state() == State::Lost);
+    assert(!map.update(5100, 3, -45, 5050));
+    assert(map.update(5200, 4, -45, 100) && map.state() == State::Saved);
+    assert(map.value(6, 4) == -61);
+
+    // Independent of the input order, a lone extreme cannot determine a cell.
+    for (int outlier = 0; outlier < 3; ++outlier) {
+        for (int extreme : {-105, -15}) {
+            map.begin(0, 0);
+            for (int i = 0; i < 3; ++i) {
+                assert(map.update(100 * (i + 1), i + 1, i == outlier ? extreme : -67));
+            }
+            assert(map.value(6, 4) == -67);
+        }
+    }
+}
+
 int main() {
+    testSignalMap();
     testDeviceFinderCore();
     testHackShow();
     testSignals();

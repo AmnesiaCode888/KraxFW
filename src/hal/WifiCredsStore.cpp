@@ -71,6 +71,9 @@ Error WifiCredsStore::save(const List& list) const {
 Error WifiCredsStore::upsert(const char* ssid, const char* password) const {
     if (!ssid || !ssid[0]) return Error::InvalidArg;
     auto res = load();
+    if (res.err != Error::None && res.err != Error::CorruptData) {
+        return res.err;
+    }
     List list = res.ok() ? res.value : List{};
 
     // Move existing or new entry to index 0 (most recently used).

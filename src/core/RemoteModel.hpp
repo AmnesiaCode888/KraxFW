@@ -198,7 +198,9 @@ constexpr uint8_t actionId(Page page, uint8_t slot, const AppConfig& cfg) {
 }
 
 constexpr const Action& lookup(uint8_t id) {
-    return actions[(id - 1) / 8][(id - 1) % 8];
+    return (id >= 1 && id <= bankCount * 8)
+               ? actions[(id - 1) / 8][(id - 1) % 8]
+               : actions[0][0];
 }
 
 constexpr bool pinned(const AppConfig& cfg, uint8_t id) {
@@ -258,8 +260,9 @@ struct Motion {
 
     int8_t step(uint8_t speed, uint32_t now) const {
         const int8_t base[] = {1, 4, 9};
+        const uint8_t idx = speed < 3 ? speed : 1;
         const auto age = now - started;
-        return base[speed] * (age > 900 ? 3 : age > 400 ? 2 : 1);
+        return base[idx] * (age > 900 ? 3 : age > 400 ? 2 : 1);
     }
 };
 

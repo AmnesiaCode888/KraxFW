@@ -41,6 +41,10 @@ struct Layout {
     static constexpr Rect kFooter{0, kH - kFooterH, kW, kFooterH};
 
     static constexpr int16_t kPadX = 6;
+    static constexpr Rect kPanel = kContent.inset(kPadX, 4);
+    static constexpr int16_t kRowGap = 2;
+    static constexpr int16_t kRowH = (kPanel.h - 4 * kRowGap) / 5;
+    static_assert(5 * kRowH + 4 * kRowGap == kPanel.h);
     static constexpr int16_t kRadius = 6;
 };
 

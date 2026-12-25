@@ -56,15 +56,13 @@ void RemoteModule::drawShow(AppContext& ctx, ui::BandPainter& p) const {
     const auto scene = show_.scene;
     const auto frame = show_.elapsed / 70;
     const auto pct = show_.percent();
-    constexpr uint16_t colors[] = {
-        ui::rgb565(81, 255, 159), ui::rgb565(44, 236, 201),
-        ui::rgb565(255, 192, 87), ui::rgb565(106, 192, 255)
-    };
-    constexpr auto dark = ui::rgb565(4, 12, 14);
-    constexpr auto dim = ui::rgb565(35, 67, 63);
-    constexpr auto white = ui::rgb565(219, 246, 239);
+    const auto& t = ctx.getTheme(ctx.config);
+    const uint16_t colors[] = {t.ok, t.accentBright, t.warn, t.accent};
+    const auto dark = t.bg;
+    const auto dim = t.divider;
+    const auto white = t.textPrimary;
     const auto color = colors[scene];
-    p.fillRect(ui::Layout::kContent, dark);
+    ui::drawCard(p, t, ui::Layout::kPanel);
     if (show_.state == State::Menu) {
         p.drawTextMidLeft("HACK  /  FX", 8, 27, white, FontRole::Title);
         p.drawTextMidRight(show_.browser ? "Focus hack.html" : "On this screen",232,27,
@@ -72,7 +70,7 @@ void RemoteModule::drawShow(AppContext& ctx, ui::BandPainter& p) const {
         for (int i = 0; i < 4; ++i) {
             const int x = 6 + (i%2)*116, y = 39 + (i/2)*41;
             const bool sel = i == scene;
-            p.fillRoundRect(x,y,112,37,5,sel ? colors[i] : ui::rgb565(16,31,34));
+            p.fillRoundRect(x,y,112,37,6,sel ? colors[i] : t.surfaceHi);
             const char n[] = {'0',char('1'+i),0};
             p.drawTextMidLeft(n,x+7,y+18,sel ? dark : colors[i],FontRole::Mono);
             p.drawTextMidLeft(remote::HackShow::names[i],x+24,y+18,sel ? dark : white,FontRole::Title);

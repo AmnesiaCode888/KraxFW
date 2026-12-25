@@ -3,6 +3,7 @@
 #include "core/HackShow.hpp"
 #include "core/NavModel.hpp"
 #include "core/RemoteModel.hpp"
+#include "core/TextInput.hpp"
 #include "modules/IModule.hpp"
 #include <cstdint>
 
@@ -52,7 +53,7 @@ private:
     void renderPanel(AppContext& ctx, ui::BandPainter& p) const;
     void executeAction(AppContext& ctx, uint8_t actionIdx);
     void disconnectAll(AppContext& ctx);
-    void sendLine(AppContext& ctx, const char* line);
+    bool sendLine(AppContext& ctx, const char* line);
 
     Phase phase_ = Phase::ModeSelect;
     uint8_t modeIdx_ = 0;   // 0 = USB, 1 = BLE
@@ -89,20 +90,20 @@ private:
     void drawShow(AppContext& ctx, ui::BandPainter& p) const;
 
     // Live console buffer
-    char consoleBuf_[48]{};
-    uint8_t consoleLen_ = 0;
+    TextInput<47> consoleInput_{};
     char lastSent_[32]{};
 
     // URL launcher buffer (auto-prefixes https://)
-    char urlBuf_[64]{};
+    TextInput<63> urlInput_{};
     char urlCmdBuf_[80]{};
-    uint8_t urlLen_ = 0;
     char lastUrl_[32]{};
 
     bool prevUsbMounted_ = false;
     bool linkingBt_ = false;
     bool btSettingsOpened_ = false;
     uint32_t closeBtWinDueMs_ = 0;
+    uint32_t animLastMs_ = 0;
+    uint8_t animPhase_ = 0;
 };
 
 } // namespace krax

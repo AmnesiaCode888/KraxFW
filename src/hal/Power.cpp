@@ -7,9 +7,9 @@
 
 namespace krax {
 
-static constexpr uint32_t kSampleIntervalMs = 500;
+static constexpr uint32_t kSampleIntervalMs = 2000;
 static constexpr uint32_t kTrendWindowMs    = 15000;
-static constexpr uint8_t  kBurstSamples     = 8;
+static constexpr uint8_t  kBurstSamples     = 4;
 
 void Power::begin() {
     analogReadResolution(12);

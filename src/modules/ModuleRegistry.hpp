@@ -33,7 +33,7 @@ public:
     static IModule* active();
 
 private:
-    static uint8_t s_arena[kArenaSize];
+    alignas(8) static uint8_t s_arena[kArenaSize];
     static IModule* s_active;
 };
 

@@ -29,6 +29,7 @@ struct SmoothFont {
 extern const SmoothFont kFontMicro;
 extern const SmoothFont kFontBody;
 extern const SmoothFont kFontTitle;
+extern const SmoothFont kFontHeading;
 extern const SmoothFont kFontMono;
 extern const SmoothFont kFontHero;
 

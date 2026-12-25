@@ -46,13 +46,13 @@ struct CategoryInfo {
 
 constexpr size_t kCategoryCount = static_cast<size_t>(Category::Count);
 
-constexpr CategoryInfo kCategories[kCategoryCount] = {
+inline constexpr CategoryInfo kCategories[kCategoryCount] = {
     {Category::WiFi,    "WiFi",    "Scan 2.4 GHz"},
     {Category::Ble,     "BLE",     "Nearby LE"},
     {Category::Remote,  "Remote",  "USB / BT HID"},
     {Category::System,  "System",  "Power & tools"},
     {Category::Signals, "Signals", "IR remotes"},
-    {Category::Addons,  "Add-ons", "RF & sensors"},
+    {Category::Addons,  "Add-ons", "KraxVM & USB"},
 };
 
 // Semantic tone for footer-morph feedback notifications

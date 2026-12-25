@@ -35,11 +35,14 @@ public:
     void setDimmed(bool dim);
     bool isDimmed() const { return dimmed_; }
     void sleep();
+    void wakeup();
+    bool isSleeping() const { return sleeping_; }
 
 private:
     CardputerPanel lcd_;
     uint8_t brightnessPct_ = 85;
     bool dimmed_ = false;
+    bool sleeping_ = false;
 };
 
 } // namespace krax

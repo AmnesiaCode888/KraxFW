@@ -420,7 +420,7 @@ struct ScoreState {
     void consider(DeviceKind k, uint8_t score, const char* v, const char* m, const char* r) {
         if (v && !vendor) vendor = v;
         if (k != DeviceKind::Unknown) ++signalsMatched;
-        if (score > bestScore && k != DeviceKind::Unknown) {
+        if (k != DeviceKind::Unknown && (score > bestScore || kind == DeviceKind::Unknown)) {
             bestScore = score;
             kind = k;
             if (v) vendor = v;
@@ -737,9 +737,11 @@ DeviceIdentity classify(const DeviceSignals& sig) {
     }
     if (sig.portMask & LanPort::Rdp) {
         st.consider(DeviceKind::Laptop, 86, st.vendor ? st.vendor : "Microsoft", "Windows PC (RDP)", "Port 3389");
-    } else if (sig.portMask & LanPort::Afp) {
+    }
+    if (sig.portMask & LanPort::Afp) {
         st.consider(DeviceKind::Laptop, 82, "Apple", "Mac (AFP)", "Port 548");
-    } else if ((sig.portMask & LanPort::Smb) || (sig.mdnsMask & MdnsSvc::Smb)) {
+    }
+    if ((sig.portMask & LanPort::Smb) || (sig.mdnsMask & MdnsSvc::Smb)) {
         const bool isNas = st.kind == DeviceKind::Nas || (sig.portMask & LanPort::DsmUpnp);
         st.consider(isNas ? DeviceKind::Nas : DeviceKind::Laptop, isNas ? 84 : 68,
                     st.vendor, isNas ? "NAS (SMB)" : "PC / Share", "Port 445 SMB");

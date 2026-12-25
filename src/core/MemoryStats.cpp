@@ -10,7 +10,7 @@
 namespace krax {
 
 uint32_t currentFreeHeap() {
-    return esp_get_free_heap_size();
+    return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 
 MemorySnapshot captureMemorySnapshot() {

@@ -1,6 +1,6 @@
 #include "WifiScanModule.hpp"
-#include "WifiLanModule.hpp"
 #include "core/FinderModel.hpp"
+#include "core/LanModel.hpp"
 #include <WiFi.h>
 #include <cstdio>
 #include <cstring>
@@ -30,9 +30,11 @@ void WifiScanModule::collect(AppContext& ctx, int n) {
     if (hadSelection) memcpy(previous, items_[list_.selected].bssid, 6);
 
     int count = 0;
-    for (int i = 0; i < n && i < kMaxNets; ++i) {
-        const auto* ap = static_cast<const wifi_ap_record_t*>(WiFi.getScanInfoByIndex(i));
+    for (int i = 0; i < n; ++i) {
+        const auto* ap = scanRecord(i);
         if (!ap) continue;
+        if (count == kMaxNets && ap->rssi <= items_[kMaxNets - 1].rssi) continue;
+
         NetItem item{};
         memcpy(item.ssid, ap->ssid, sizeof(item.ssid) - 1);
         memcpy(item.bssid, ap->bssid, 6);
@@ -52,7 +54,7 @@ void WifiScanModule::collect(AppContext& ctx, int n) {
         snprintf(item.modelHint, sizeof(item.modelHint), "%s", id.modelHint);
         snprintf(item.reason, sizeof(item.reason), "%s", id.reason);
 
-        int j = count++;
+        int j = (count < kMaxNets) ? count++ : (kMaxNets - 1);
         while (j > 0 && items_[j - 1].rssi < item.rssi) {
             items_[j] = items_[j - 1];
             --j;
@@ -118,8 +120,9 @@ bool WifiScanModule::statusContext(const AppContext& ctx, char* out, size_t len,
 }
 
 ModuleResult WifiScanModule::onInput(AppContext& ctx, const KeyEvent& ev) {
+    if (busy_ && !ev.isBack()) return ModuleResult::Stay;
     if (ev.isBack()) {
-        if (!detail_) return ModuleResult::Exit;
+        if (!detail_ || busy_) return ModuleResult::Exit;
         detail_ = false;
         ctx.requestDirty(Dirty::All);
     } else if (ev.type == KeyEventType::Press && (ev.code == KeyCode::Tab || (!list_.count && ev.isSelect()))) {
@@ -142,26 +145,51 @@ ModuleResult WifiScanModule::onInput(AppContext& ctx, const KeyEvent& ev) {
 void WifiScanModule::onRender(AppContext& ctx, ui::BandPainter& p) {
     using ui::FontRole;
     const auto& t = ctx.getTheme(ctx.config);
-    if (!list_.count) return empty(p, t);
+    if (busy_ || !list_.count) return empty(p, t);
 
     char buf[34];
     if (detail_) {
         const auto& net = items_[list_.selected];
-        p.drawTextEllipsized(net.ssid[0] ? net.ssid : "Hidden network", 12, 29, 174, t.textPrimary, FontRole::Title);
-        ui::drawBadge(p, t, 228, 29, classifier::kindBadge(net.kind), t.accentBright, t.surfaceAlt);
-        snprintf(buf, sizeof(buf), "%d", net.rssi);
-        p.drawTextMidLeft(buf, 11, 50, t.accentBright, FontRole::Hero);
-        p.drawTextMidLeft("dBm", 15 + p.textWidth(buf, FontRole::Hero), 54, t.textSecondary, FontRole::Micro);
-        snprintf(buf, sizeof(buf), "Ch %u · %s", static_cast<unsigned>(net.channel), authLabel(net.auth));
-        p.drawTextMidRight(buf, 228, 51, t.textPrimary, FontRole::Body);
-        p.drawHLine(12, 66, 216, t.divider);
+        const int16_t topY = static_cast<int16_t>(ui::Layout::kContentY + 4);
 
-        snprintf(buf, sizeof(buf), "%s (%u%%)", net.modelHint, static_cast<unsigned>(net.confidence));
-        wifi::drawMetric(p, t, 77, "Guess", buf, true, false);
-        wifi::drawMetric(p, t, 93, "Why", net.reason, false, false);
-        char mac[18];
-        wifi::formatMac(mac, net.bssid);
-        wifi::drawMetric(p, t, 109, "BSSID", mac, false, true);
+        const ui::Rect heroCard{6, topY, ui::Layout::kW - 12, 42};
+        if (p.intersects(heroCard.y, heroCard.h)) {
+            ui::drawCard(p, t, heroCard);
+            ui::drawDeviceKindIcon(p, net.kind, static_cast<int16_t>(heroCard.x + 14),
+                                   static_cast<int16_t>(heroCard.y + 13), t.accentBright);
+            p.drawTextEllipsized(net.ssid[0] ? net.ssid : "Hidden network",
+                                 static_cast<int16_t>(heroCard.x + 26),
+                                 static_cast<int16_t>(heroCard.y + 13),
+                                 132, t.textPrimary, FontRole::Title);
+            ui::drawBadge(p, t, static_cast<int16_t>(heroCard.right() - 10),
+                          static_cast<int16_t>(heroCard.y + 13),
+                          classifier::kindBadge(net.kind), t.accentBright, t.accentSoft);
+
+            ui::drawSignalBars(p, t, static_cast<int16_t>(heroCard.x + 10),
+                               static_cast<int16_t>(heroCard.y + 34), net.rssi, true, false);
+            snprintf(buf, sizeof(buf), "%d dBm", net.rssi);
+            p.drawTextMidLeft(buf, static_cast<int16_t>(heroCard.x + 26),
+                              static_cast<int16_t>(heroCard.y + 31), t.accentBright, FontRole::Mono);
+            snprintf(buf, sizeof(buf), "Ch %u · %s", static_cast<unsigned>(net.channel), authLabel(net.auth));
+            p.drawTextMidRight(buf, static_cast<int16_t>(heroCard.right() - 10),
+                               static_cast<int16_t>(heroCard.y + 31), t.textSecondary, FontRole::Micro);
+        }
+
+        const ui::Rect infoCard{6, static_cast<int16_t>(topY + 47), ui::Layout::kW - 12, 49};
+        if (p.intersects(infoCard.y, infoCard.h)) {
+            ui::drawCard(p, t, infoCard);
+            const int16_t x = static_cast<int16_t>(infoCard.x + 10);
+            const int16_t w = static_cast<int16_t>(infoCard.w - 20);
+            snprintf(buf, sizeof(buf), "%s (%u%%)", net.modelHint, static_cast<unsigned>(net.confidence));
+            ui::drawKeyValueRow(p, t, x, static_cast<int16_t>(infoCard.y + 11), w,
+                                "Guess", buf, t.accentBright);
+            ui::drawKeyValueRow(p, t, x, static_cast<int16_t>(infoCard.y + 25), w,
+                                "Why", net.reason, t.textPrimary);
+            char mac[18];
+            wifi::formatMac(mac, net.bssid);
+            ui::drawKeyValueRow(p, t, x, static_cast<int16_t>(infoCard.y + 39), w,
+                                "BSSID", mac, t.textSecondary);
+        }
         return;
     }
 
@@ -169,18 +197,14 @@ void WifiScanModule::onRender(AppContext& ctx, ui::BandPainter& p) {
     for (uint16_t v = 0; v < list_.visibleRows; ++v) {
         const int idx = list_.scrollOffset + v;
         if (idx >= list_.count) break;
-        const int y = 28 + v * 20;
-        if (!p.intersects(y - 9, 19)) continue;
+        const int y = 29 + v * 20;
+        if (!p.intersects(y - 9, 18)) continue;
         const auto& net = items_[idx];
         const bool selected = idx == list_.selected;
         const auto ink = selected ? t.onAccent : t.textPrimary;
-        if (selected) p.fillRoundRect(5, y - 9, scroll ? 224 : 230, 19, 6, t.accent);
+        p.fillRoundRect(6, y - 9, scroll ? 224 : 228, 18, 6, selected ? t.accent : t.surface);
 
-        const int bars = net.rssi >= -55 ? 4 : net.rssi >= -67 ? 3 : net.rssi >= -80 ? 2 : 1;
-        for (int b = 0; b < 4; ++b) {
-            const int h = b < bars ? 3 + b * 2 : 1;
-            p.fillRect(12 + b * 4, y + 5 - h, 2, h, selected ? ink : b < bars ? t.accentBright : t.textDim);
-        }
+        ui::drawSignalBars(p, t, 11, static_cast<int16_t>(y + 4), net.rssi, true, selected);
         const bool open = net.auth == WIFI_AUTH_OPEN;
         const char* tag = open ? "OPEN" : classifier::kindBadge(net.kind);
         p.drawTextEllipsized(net.ssid[0] ? net.ssid : "Hidden network", 33, y, 114,
@@ -193,10 +217,10 @@ void WifiScanModule::onRender(AppContext& ctx, ui::BandPainter& p) {
 }
 
 const ui::KeyHint* WifiScanModule::footerHints(size_t& count) const {
-    if (!list_.count) return emptyHints(count);
+    if (busy_ || !list_.count) return emptyHints(count);
     static constexpr ui::KeyHint details[] = {{"F", "Find"}, {"C", "Join"}, {"Esc", "List"}};
-    static constexpr ui::KeyHint rows[] = {{"F", "Find"}, {"C", "Join"}, {"Ent", "Info"}, {"Tab", "Scan"}};
-    count = detail_ ? 3 : (busy_ ? 3 : 4);
+    static constexpr ui::KeyHint rows[] = {{"Ent", "Info"}, {"Tab", "Scan"}, {"Esc", "Back"}};
+    count = 3;
     return detail_ ? details : rows;
 }
 

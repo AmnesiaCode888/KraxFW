@@ -10,6 +10,12 @@
 
 namespace krax {
 
+namespace ui {
+class Screen;
+}
+
+struct ServiceHub;
+
 // Context passed into every module callback; keeps modules decoupled from AppKernel internals.
 struct AppContext {
     Hal& hal;
@@ -22,6 +28,7 @@ struct AppContext {
     void (*applyBrightness)(uint8_t pct);
     void (*markConfigDirty)();
     void (*openModule)(const char* moduleId);
+    ServiceHub* services = nullptr;
 };
 
 enum class ModuleResult : uint8_t {
@@ -34,6 +41,7 @@ struct ModuleDescriptor {
     const char* title;
     const char* badge;      // Short tag shown in category list (e.g. "LIVE", "USB/BT", "HW")
     Category category;
+    ui::ModuleIcon icon;
     bool isStub;
 };
 
@@ -66,6 +74,11 @@ public:
         outCount = 0;
         return nullptr;
     }
+
+    // Opt-in bridge for screens built on the new ui::Screen + ui::UiHost architecture.
+    // Returns nullptr for legacy IModule implementations (backward compatible).
+    virtual ui::Screen* asScreen() { return nullptr; }
+    virtual const ui::Screen* asScreen() const { return nullptr; }
 };
 
 } // namespace krax

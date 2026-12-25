@@ -11,11 +11,12 @@
 namespace krax::ui {
 
 enum class FontRole : uint8_t {
-    Micro = 0, // DejaVuSans 9px AA (labels, hints, badges)
-    Body  = 1, // DejaVuSans 11px AA (menu rows, card copy)
-    Title = 2, // DejaVuSans-Bold 11px AA (status bar, tiles, focused rows)
-    Mono  = 3, // DejaVuSansMono 9px AA (dBm, MAC, hex, mV)
-    Hero  = 4, // DejaVuSans-Bold 22px AA (battery %, key glyph)
+    Micro   = 0, // NotoSans 9px AA (labels, hints, badges)
+    Body    = 1, // NotoSans 11px AA (menu rows, card copy)
+    Title   = 2, // NotoSans-Bold 11px AA (status bar, tiles, focused rows)
+    Mono    = 3, // CascadiaMono 9px AA (dBm, MAC, hex, mV)
+    Hero    = 4, // Rubik-Bold 22px AA (battery %, RSSI, key glyph)
+    Heading = 5, // Rubik-Bold 15px AA (section titles, deck headers)
 };
 
 // Coordinate-translating painter scoped to one horizontal strip [bandY, bandY + bandH).

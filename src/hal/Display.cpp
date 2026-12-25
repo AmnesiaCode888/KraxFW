@@ -100,7 +100,7 @@ bool Display::begin(uint8_t brightnessPct) {
     lcd_.setRotation(1); // 240x135 landscape matching keyboard orientation
     lcd_.setColorDepth(16);
     lcd_.fillScreen(0x0000);
-    brightnessPct_ = brightnessPct;
+    brightnessPct_ = brightnessPct < 15 ? 15 : (brightnessPct > 100 ? 100 : brightnessPct);
     dimmed_ = false;
     const uint8_t pwm = pctToPwm(brightnessPct_);
     lcd_.setBrightness(pwm);
@@ -137,7 +137,7 @@ void Display::setBrightness(uint8_t percent) {
     if (percent < 15) percent = 15;
     if (percent > 100) percent = 100;
     brightnessPct_ = percent;
-    if (!dimmed_) {
+    if (!dimmed_ && !sleeping_) {
         lcd_.setBrightness(pctToPwm(brightnessPct_));
     }
 }
@@ -145,12 +145,26 @@ void Display::setBrightness(uint8_t percent) {
 void Display::setDimmed(bool dim) {
     if (dimmed_ == dim) return;
     dimmed_ = dim;
-    lcd_.setBrightness(dim ? 55 : pctToPwm(brightnessPct_));
+    if (sleeping_) return;
+    const uint8_t fullPwm = pctToPwm(brightnessPct_);
+    // Never brighten a screen that is already configured dimmer than kDimPwm.
+    const uint8_t target = dim ? (fullPwm < 55 ? fullPwm : 55) : fullPwm;
+    lcd_.setBrightness(target);
 }
 
 void Display::sleep() {
+    if (sleeping_) return;
+    sleeping_ = true;
     lcd_.setBrightness(0);
     lcd_.sleep();
+}
+
+void Display::wakeup() {
+    if (!sleeping_) return;
+    sleeping_ = false;
+    dimmed_ = false;
+    lcd_.wakeup();
+    lcd_.setBrightness(pctToPwm(brightnessPct_));
 }
 
 } // namespace krax

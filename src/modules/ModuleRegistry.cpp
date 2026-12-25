@@ -1,25 +1,35 @@
 #include "ModuleRegistry.hpp"
+#include "modules/ScreenAdapter.hpp"
+#include "addons/AddonsModule.hpp"
+#include "ble/BleHeadphonesModule.hpp"
 #include "ble/BleScanModule.hpp"
 #include "ble/BleStatsModule.hpp"
 #include "finder/FinderModule.hpp"
-#include "hardware/HwReqModule.hpp"
+#include "remote/DuckyMacroModule.hpp"
 #include "remote/RemoteModule.hpp"
+#include "signals/IrRemoteModule.hpp"
+#include "system/I2cScannerModule.hpp"
+#include "system/KeyTesterModule.hpp"
+#include "system/MicSpectrumModule.hpp"
 #include "system/PowerInfoModule.hpp"
+#include "system/QrToolModule.hpp"
+#include "system/RgbLedModule.hpp"
 #include "system/SettingsModule.hpp"
 #include "system/SystemInfoModule.hpp"
-#include "tools/I2cScannerModule.hpp"
-#include "tools/IrRemoteModule.hpp"
-#include "tools/KeyTesterModule.hpp"
-#include "tools/RgbLedModule.hpp"
+#include "wifi/WebPortalModule.hpp"
+#include "wifi/WifiApModule.hpp"
 #include "wifi/WifiChannelModule.hpp"
 #include "wifi/WifiInfoModule.hpp"
 #include "wifi/WifiLanModule.hpp"
 #include "wifi/WifiRssiModule.hpp"
 #include "wifi/WifiScanModule.hpp"
+#include "wifi/WifiSetupModule.hpp"
 #include <cstring>
 #include <new>
 
 namespace krax {
+
+using ui::ModuleIcon;
 
 template <typename T, typename... Args>
 IModule* makeInArena(void* arena, Args&&... args) {
@@ -28,69 +38,80 @@ IModule* makeInArena(void* arena, Args&&... args) {
     return new (arena) T(args...);
 }
 
-static const ModuleEntry kEntries[] = {
-    // WiFi Suite (6 live tools)
-    {{"wifi.scan", "Networks", "2.4 GHz", Category::WiFi, false},
-     [](void* a) { return makeInArena<WifiScanModule>(a); }},
-    {{"wifi.lan", "LAN devices", "CONNECT", Category::WiFi, false},
-     [](void* a) { return makeInArena<WifiLanModule>(a); }},
-    {{"wifi.finder", "Device finder", "AUDIO", Category::WiFi, false},
-     [](void* a) { return makeInArena<FinderModule>(a, FinderSource::WifiAp); }},
-    {{"wifi.channels", "Channel map", "1 - 13", Category::WiFi, false},
-     [](void* a) { return makeInArena<WifiChannelModule>(a); }},
-    {{"wifi.rssi", "Live signal", "dBm", Category::WiFi, false},
-     [](void* a) { return makeInArena<WifiRssiModule>(a); }},
-    {{"wifi.info", "Radio info", "MAC / TX", Category::WiFi, false},
-     [](void* a) { return makeInArena<WifiInfoModule>(a); }},
+template <typename TScreen, typename... Args>
+IModule* makeScreenInArena(void* arena, Args&&... args) {
+    using Adapter = ScreenModuleAdapter<TScreen, Args...>;
+    static_assert(sizeof(Adapter) <= ModuleRegistry::kArenaSize, "Screen exceeds static arena size");
+    static_assert(alignof(Adapter) <= 8, "Screen alignment exceeds arena alignment");
+    return new (arena) Adapter(args...);
+}
 
-    // BLE Suite (3 live tools)
-    {{"ble.scan", "Scanner", "SMART", Category::Ble, false},
+static const ModuleEntry kEntries[] = {
+    // WiFi Suite (9 tools — Internet/WPS right at top)
+    {{"krax.wifi", "Internet", "WPS/QR", Category::WiFi, ModuleIcon::WifiScan, false},
+     [](void* a) { return makeInArena<WifiSetupModule>(a); }},
+    {{"wifi.scan", "Networks", "2.4 GHz", Category::WiFi, ModuleIcon::WifiScan, false},
+     [](void* a) { return makeInArena<WifiScanModule>(a); }},
+    {{"wifi.lan", "LAN devices", "CONNECT", Category::WiFi, ModuleIcon::WifiLan, false},
+     [](void* a) { return makeInArena<WifiLanModule>(a); }},
+    {{"wifi.portal", "Web Portal", "AP+QR", Category::WiFi, ModuleIcon::Portal, false},
+     [](void* a) { return makeInArena<WebPortalModule>(a); }},
+    {{"wifi.finder", "Device finder", "AUDIO", Category::WiFi, ModuleIcon::Radar, false},
+     [](void* a) { return makeInArena<FinderModule>(a, FinderSource::WifiAp); }},
+    {{"wifi.channels", "Channel map", "1 - 13", Category::WiFi, ModuleIcon::Channels, false},
+     [](void* a) { return makeInArena<WifiChannelModule>(a); }},
+    {{"wifi.rssi", "Live signal", "dBm", Category::WiFi, ModuleIcon::Waveform, false},
+     [](void* a) { return makeInArena<WifiRssiModule>(a); }},
+    {{"wifi.info", "Radio info", "MAC / TX", Category::WiFi, ModuleIcon::Info, false},
+     [](void* a) { return makeInArena<WifiInfoModule>(a); }},
+    {{"wifi.ap", "AP Spoofer", "SPOOF", Category::WiFi, ModuleIcon::Portal, false},
+     [](void* a) { return makeScreenInArena<WifiApModule>(a); }},
+
+    // BLE Suite (4 tools)
+    {{"ble.scan", "Scanner", "SMART", Category::Ble, ModuleIcon::Ble, false},
      [](void* a) { return makeInArena<BleScanModule>(a); }},
-    {{"ble.radar", "Device finder", "AUDIO", Category::Ble, false},
+    {{"ble.radar", "Device finder", "AUDIO", Category::Ble, ModuleIcon::Radar, false},
      [](void* a) { return makeInArena<FinderModule>(a, FinderSource::Ble); }},
-    {{"ble.stats", "Env Stats", "MAP", Category::Ble, false},
+    {{"ble.stats", "Env Stats", "MAP", Category::Ble, ModuleIcon::Bars, false},
      [](void* a) { return makeInArena<BleStatsModule>(a); }},
+    {{"ble.phones", "BLE Phones", "IOS/AND", Category::Ble, ModuleIcon::Ble, false},
+     [](void* a) { return makeScreenInArena<BleHeadphonesModule>(a); }},
 
     // Remote (launches directly from Home)
-    {{"remote.hid", "Remote PC", "USB/BT", Category::Remote, false},
+    {{"remote.hid", "Remote PC", "USB/BT", Category::Remote, ModuleIcon::Keycap, false},
      [](void* a) { return makeInArena<RemoteModule>(a); }},
 
-    // System & Hardware Suite (7 live tools)
-    {{"sys.settings", "Settings", "NVS", Category::System, false},
-     [](void* a) { return makeInArena<SettingsModule>(a); }},
-    {{"sys.power", "Battery & Power", "LIVE", Category::System, false},
-     [](void* a) { return makeInArena<PowerInfoModule>(a); }},
-    {{"sys.info", "Chip & Memory", "LIVE", Category::System, false},
+    // System & Onboard Hardware Suite (9 focused tools — IR lives cleanly under Signals)
+    {{"sys.settings", "Settings", "NVS", Category::System, ModuleIcon::Sliders, false},
+     [](void* a) { return makeScreenInArena<SettingsModule>(a); }},
+    {{"sys.ducky", "Ducky Macros", "LFS", Category::System, ModuleIcon::Script, false},
+     [](void* a) { return makeInArena<DuckyMacroModule>(a); }},
+    {{"sys.mic", "Mic Spectrum", "ES8311", Category::System, ModuleIcon::Mic, false},
+     [](void* a) { return makeInArena<MicSpectrumModule>(a); }},
+    {{"sys.qr", "QR Code", "GEN", Category::System, ModuleIcon::QrCode, false},
+     [](void* a) { return makeInArena<QrToolModule>(a); }},
+    {{"sys.power", "Battery & Power", "LIVE", Category::System, ModuleIcon::Battery, false},
+     [](void* a) { return makeScreenInArena<PowerInfoModule>(a); }},
+    {{"sys.info", "Chip & Memory", "LIVE", Category::System, ModuleIcon::Chip, false},
      [](void* a) { return makeInArena<SystemInfoModule>(a); }},
-    {{"sys.ir", "IR Remote", "G44", Category::System, false},
-     [](void* a) { return makeInArena<IrRemoteModule>(a); }},
-    {{"sys.led", "RGB LED", "G21", Category::System, false},
+    {{"sys.led", "RGB LED", "G21", Category::System, ModuleIcon::LedBulb, false},
      [](void* a) { return makeInArena<RgbLedModule>(a); }},
-    {{"sys.i2c", "I2C Scanner", "HW", Category::System, false},
+    {{"sys.i2c", "I2C Scanner", "HW", Category::System, ModuleIcon::I2cBus, false},
      [](void* a) { return makeInArena<I2cScannerModule>(a); }},
-    {{"sys.keys", "Key Tester", "HW", Category::System, false},
+    {{"sys.keys", "Key Tester", "HW", Category::System, ModuleIcon::Keycap, false},
      [](void* a) { return makeInArena<KeyTesterModule>(a); }},
 
-    {{"ir.tv", "TV control", "ALL IR", Category::Signals, false},
+    // Signals / IR Suite (3 tools)
+    {{"ir.tv", "Universal IR", "6 DEV", Category::Signals, ModuleIcon::PowerIr, false},
      [](void* a) { return makeInArena<IrRemoteModule>(a, IrRemoteModule::Tool::Tv); }},
-    {{"ir.led", "LED strip", "RGB", Category::Signals, false},
+    {{"ir.led", "LED strip", "RGB", Category::Signals, ModuleIcon::LedBulb, false},
      [](void* a) { return makeInArena<IrRemoteModule>(a, IrRemoteModule::Tool::Led); }},
-    {{"ir.code", "Custom code", "HEX", Category::Signals, false},
+    {{"ir.code", "Custom code", "HEX", Category::Signals, ModuleIcon::HexCode, false},
      [](void* a) { return makeInArena<IrRemoteModule>(a, IrRemoteModule::Tool::Custom); }},
 
-    // External Add-ons (honest live/spec missing-component checks)
-    {{"hw.subghz", "Sub-GHz", "CC1101", Category::Addons, false},
-     [](void* a) { return makeInArena<HwReqModule>(a, HwKind::SubGhz); }},
-    {{"hw.nfc", "NFC / RFID", "PN532", Category::Addons, false},
-     [](void* a) { return makeInArena<HwReqModule>(a, HwKind::Nfc); }},
-    {{"hw.nrf24", "2.4 GHz RF", "NRF24", Category::Addons, false},
-     [](void* a) { return makeInArena<HwReqModule>(a, HwKind::Nrf24); }},
-    {{"hw.irrx", "IR Capture", "RX MOD", Category::Addons, false},
-     [](void* a) { return makeInArena<HwReqModule>(a, HwKind::IrRx); }},
-    {{"hw.gps", "GPS", "UART", Category::Addons, false},
-     [](void* a) { return makeInArena<HwReqModule>(a, HwKind::Gps); }},
-    {{"hw.sd", "MicroSD", "SPI SD", Category::Addons, false},
-     [](void* a) { return makeInArena<HwReqModule>(a, HwKind::SdCard); }},
+    // User Add-ons (LittleFS /addons/*.kbc & *.lua uploaded via USB-C — starts empty)
+    {{"addons.list", "Add-ons", "KBC", Category::Addons, ModuleIcon::Script, false},
+     [](void* a) { return makeInArena<ScreenModuleAdapter<AddonsModule>>(a); }},
 };
 
 constexpr size_t kEntryCount = sizeof(kEntries) / sizeof(kEntries[0]);
