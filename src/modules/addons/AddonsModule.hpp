@@ -22,6 +22,8 @@ public:
     const ui::KeyHint* footerHints(size_t& outCount) const override;
 
     // Queues an addon slug to run automatically when AddonsModule mounts (or on next tick).
+    static void prepareDebug(uint32_t session, uint16_t breakpoint);
+    static void handleDebug(const char* line);
     static void requestAutoLaunch(const char* slug);
 
 private:

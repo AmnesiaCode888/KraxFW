@@ -176,7 +176,7 @@ void UsbProvisioner::sendHello(const ServiceHub& services) {
 
     Serial.printf(
         "{\"v\":1,\"ok\":true,\"hw_uid\":\"%s\",\"board\":\"cardputer-adv\",\"fw_version\":\"%s\","
-        "\"app_mode\":\"%s\",\"supports_usb_ota\":true,\"supports_kbc\":true,\"max_chunk\":%u,"
+        "\"app_mode\":\"%s\",\"supports_usb_ota\":true,\"supports_kbc\":true,\"supports_debug\":true,\"max_chunk\":%u,"
         "\"heap_free\":%lu,\"fs_total\":%lu,\"fs_used\":%lu,\"wifi_saved_count\":%u,"
         "\"wifi_connected\":%s,\"wifi_ssid\":\"%s\",\"wifi_ip\":\"%s\","
         "\"wifi_status\":\"%s\",\"wifi_err\":\"%s\",\"wifi_reason\":%u}\n",
@@ -643,6 +643,10 @@ void UsbProvisioner::handleAddonRun(const char* line, OpenModuleFn onOpenModule)
     }
     f.close();
 
+    size_t session = 0, breakpoint = 65535;
+    json_mini::extractUInt(line, "session", session);
+    if (!json_mini::extractUInt(line, "breakpoint", breakpoint) || breakpoint > 65535) breakpoint = 65535;
+    AddonsModule::prepareDebug(session, breakpoint);
     AddonsModule::requestAutoLaunch(slug);
     if (onOpenModule) {
         onOpenModule("addons.list");
@@ -879,6 +883,8 @@ void UsbProvisioner::handleLine(const char* line, ServiceHub& services, ToastFn 
         handleAddonCommit(line, onToast);
     } else if (strcmp(op, "addon_del") == 0) {
         handleAddonDel(line);
+    } else if (strcmp(op, "debug") == 0) {
+        AddonsModule::handleDebug(line);
     } else if (strcmp(op, "addon_run") == 0) {
         handleAddonRun(line, onOpenModule);
     } else if (strcmp(op, "ota_begin") == 0) {

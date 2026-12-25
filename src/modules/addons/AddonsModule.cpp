@@ -1,5 +1,6 @@
 #include "AddonsModule.hpp"
 #include "core/LittleFsMount.hpp"
+#include "core/JsonMini.hpp"
 #include "hal/BoardPins.hpp"
 #include "services/ServiceHub.hpp"
 #include "ui/Layout.hpp"
@@ -12,6 +13,47 @@
 namespace krax {
 
 char AddonsModule::s_autoSlug[41]{};
+static vm::KraxVm* activeVm = nullptr;
+static uint32_t pendingSession = 0;
+static uint16_t pendingBreakpoint = 0xffff;
+
+void AddonsModule::prepareDebug(uint32_t session, uint16_t breakpoint) {
+    pendingSession = session;
+    pendingBreakpoint = breakpoint;
+}
+
+void AddonsModule::handleDebug(const char* line) {
+    size_t session = 0, slot = 0;
+    char command[20]{};
+    json_mini::extractUInt(line, "session", session);
+    json_mini::extractString(line, "cmd", command, sizeof(command));
+    if (!session || !activeVm || activeVm->debug.session != session) {
+        Serial.println("{\"v\":1,\"ok\":false,\"error\":\"debug_inactive\"}");
+        return;
+    }
+    auto& d = activeVm->debug;
+    d.lastPoll = millis();
+    if (!strcmp(command,"stop")) activeVm->requestStop();
+    else if (!strcmp(command,"pause")) { d.from = d.until = 0; d.step = true; }
+    else if (!strcmp(command,"step") || !strcmp(command,"continue")) {
+        if (d.paused) {
+            size_t from = 0, until = 0;
+            json_mini::extractUInt(line, "from", from);
+            json_mini::extractUInt(line, "until", until);
+            d.from = from <= d.pc ? from : 0;
+            d.until = until <= 32768 ? until : 0;
+            d.step = !strcmp(command,"step");
+            d.resume = true;
+        }
+    }
+    char value[64]{}, escaped[160]{}, error[100]{};
+    if (json_mini::extractUInt(line,"slot",slot) && slot < 256)
+        activeVm->readDebugSlot(!strcmp(command,"local"), slot, value, sizeof(value));
+    json_mini::jsonEscape(value,escaped,sizeof(escaped));
+    json_mini::jsonEscape(activeVm->errorMsg(),error,sizeof(error));
+    Serial.printf("{\"v\":1,\"op\":\"debug\",\"ok\":true,\"session\":%lu,\"pc\":%u,\"paused\":%s,\"value\":\"%s\",\"fault\":\"%s\"}\n",
+        static_cast<unsigned long>(session),d.pc,d.paused && !d.resume ? "true":"false",escaped,error);
+}
 
 namespace {
 
@@ -136,9 +178,11 @@ void AddonsModule::tryAutoLaunch(ui::UiHost& host) {
         if (files_[i].isKbc && strcmp(files_[i].slug, target) == 0) {
             list_.configure(static_cast<uint16_t>(count_), host.profile().visibleRows, static_cast<uint16_t>(i));
             launchVm(host, target);
+            pendingSession = 0;
             return;
         }
     }
+    pendingSession = 0;
     host.toast("KBC add-on not found", ToastTone::Err);
 }
 
@@ -335,6 +379,11 @@ bool AddonsModule::launchVm(ui::UiHost& host, const char* slug) {
     confirmingSnap_ = false;
     host.clearConfirm();
 
+    activeVm = vm_;
+    vm_->debug.session = pendingSession;
+    vm_->debug.lastPoll = millis();
+    vm_->debug.breakpoint = pendingBreakpoint;
+    pendingSession = 0;
     vm_->mount(host, slug);
     if (vm_->stopRequested()) {
         stopVm(host, false);
@@ -349,6 +398,7 @@ bool AddonsModule::launchVm(ui::UiHost& host, const char* slug) {
 
 void AddonsModule::stopVm(ui::UiHost& host, bool showToast) {
     if (vm_) {
+        activeVm = nullptr;
         vm_->unload(&host);
         delete vm_;
         vm_ = nullptr;
@@ -389,6 +439,11 @@ void AddonsModule::onTick(ui::UiHost& host, uint32_t nowMs) {
         }
     }
 
+    if (vm_->debug.session && static_cast<uint32_t>(millis() - vm_->debug.lastPoll) > 10000u) {
+        if (vm_->debug.paused) { stopVm(host, true); return; }
+        vm_->debug.session = 0;
+        vm_->debug.step = false;
+    }
     if (vm_->keepAwake()) {
         auto& disp = host.services().hal.display;
         if (disp.isDimmed()) disp.setDimmed(false);

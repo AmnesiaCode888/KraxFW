@@ -117,6 +117,7 @@ KraxVm::~KraxVm() {
 }
 
 void KraxVm::unload(ui::UiHost* host) {
+    debug = {};
     if (mounted_ && host) {
         unmount(*host);
     } else if (host) {
@@ -692,11 +693,44 @@ bool KraxVm::invokeHook(ui::UiHost& host, uint16_t funcIdx, const Value* args, u
     }
     localTop_ = slotCount;
 
-    uint16_t pc = entryFn.entryPc;
-    uint32_t gas = 0;
+    return execute(host, entryFn.entryPc, 0, false);
+}
+
+bool KraxVm::readDebugSlot(bool local, uint16_t slot, char* out, size_t size) const {
+    if (!debug.paused || !frameDepth_) return false;
+    const auto& f = frames_[frameDepth_ - 1];
+    if (slot >= (local ? f.localCount : header_.globalCount)) return false;
+    valueToStr(local ? locals_[f.localBase + slot] : globals_[slot], out, size);
+    return true;
+}
+
+void KraxVm::continueDebug(ui::UiHost& host) {
+    if (!debug.resume || !frameDepth_) return;
+    debug.pauseTime += millis() - debug.pauseStart;
+    debug.resume = debug.paused = false;
+    const uint16_t root = frames_[0].funcIdx;
+    if (!execute(host, debug.pc, debug.gas, true) || debug.paused || stopRequested_) return;
+    if (root == header_.initFn && header_.fnMount != kKbcInvalidFunc) {
+        if (!invokeHook(host, header_.fnMount, nullptr, 0) || debug.paused || stopRequested_) return;
+    }
+    if (root != header_.fnDraw) runDrawHook(host);
+    dirty_ = true;
+}
+
+bool KraxVm::execute(ui::UiHost& host, uint16_t pc, uint32_t gas, bool resumed) {
     halted_ = false;
 
     while (!halted_ && !stopRequested_ && !hasError() && frameDepth_ > 0) {
+        debug.pc = pc;
+        const bool stepStop = debug.step && (pc < debug.from || pc >= debug.until);
+        if (debug.session && !resumed && (stepStop || debug.breakpoint == pc)) {
+            debug.pauseStart = millis();
+            debug.paused = true;
+            debug.step = false;
+            debug.gas = gas;
+            return true;
+        }
+        resumed = false;
         if (++gas > kGasLimit) {
             setError("Gas limit");
             break;
@@ -1086,6 +1120,7 @@ bool KraxVm::mount(ui::UiHost& host, const char* slug) {
             return false;
         }
     }
+    if (debug.paused) return true;
     if (!stopRequested_ && !hasError() && header_.fnMount != kKbcInvalidFunc) {
         const KbcFuncDesc& fn = funcs_[header_.fnMount];
         Value arg = Value::nil();
@@ -1094,6 +1129,7 @@ bool KraxVm::mount(ui::UiHost& host, const char* slug) {
             return false;
         }
     }
+    if (debug.paused) return true;
     if (!stopRequested_ && !hasError() && header_.fnDraw != kKbcInvalidFunc) {
         runDrawHook(host);
     } else {
@@ -1107,6 +1143,7 @@ bool KraxVm::mount(ui::UiHost& host, const char* slug) {
 
 void KraxVm::tick(ui::UiHost& host, uint32_t nowMs) {
     if (!mounted_ || hasError() || stopRequested_) return;
+    if (debug.paused) { continueDebug(host); return; }
     if (header_.fnTick != kKbcInvalidFunc) {
         const KbcFuncDesc& fn = funcs_[header_.fnTick];
         Value args[2]{};
@@ -1121,6 +1158,7 @@ void KraxVm::tick(ui::UiHost& host, uint32_t nowMs) {
         }
         invokeHook(host, header_.fnTick, args, argc);
     }
+    if (debug.paused) return;
     if (!hasError() && !stopRequested_ && header_.fnDraw != kKbcInvalidFunc) {
         runDrawHook(host);
     } else if (header_.fnDraw == kKbcInvalidFunc) {
@@ -1138,6 +1176,7 @@ void KraxVm::tick(ui::UiHost& host, uint32_t nowMs) {
 void KraxVm::dispatchAction(ui::UiHost& host, const ui::InputAction& action) {
     if (!mounted_ || hasError() || stopRequested_) return;
 
+    if (debug.paused) return;
     lastActionKind_ = static_cast<uint8_t>(action.kind);
     lastActionCh_ = action.ch;
     lastActionRepeat_ = action.repeat;
@@ -1163,6 +1202,7 @@ void KraxVm::dispatchAction(ui::UiHost& host, const ui::InputAction& action) {
         invokeHook(host, header_.fnAction, args, argc);
     }
 
+    if (debug.paused) return;
     if (!hasError() && !stopRequested_ && header_.fnDraw != kKbcInvalidFunc) {
         runDrawHook(host);
     } else if (header_.fnDraw == kKbcInvalidFunc) {

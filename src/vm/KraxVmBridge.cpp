@@ -967,7 +967,7 @@ Value KraxVm::dispatchSyscall(ui::UiHost& host, uint16_t sysId, const Value* arg
         // Sys & Store (0x0040..0x0045)
         // ---------------------------------------------------------------------
         case KbcSys::SysMillis:
-            return Value::integer(static_cast<int32_t>(millis()));
+            return Value::integer(static_cast<int32_t>(millis() - debug.pauseTime));
         case KbcSys::SysHeapFree:
             return Value::integer(static_cast<int32_t>(ESP.getFreeHeap()));
         case KbcSys::SysFw:

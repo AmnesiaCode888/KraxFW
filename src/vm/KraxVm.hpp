@@ -149,6 +149,14 @@ public:
     void renderDisplayList(const ui::UiHost& host, ui::BandPainter& p) const;
     void releaseAllHardware(ui::UiHost& host);
 
+    struct DebugState {
+        uint32_t session = 0, lastPoll = 0, gas = 0;
+        uint32_t pauseStart = 0, pauseTime = 0;
+        uint16_t from = 0, until = 0;
+        uint16_t pc = 0, breakpoint = kKbcInvalidFunc;
+        bool paused = false, step = false, resume = false;
+    } debug;
+    bool readDebugSlot(bool local, uint16_t slot, char* out, size_t size) const;
     bool isLoaded() const { return bin_ != nullptr; }
     bool isMounted() const { return mounted_; }
     bool hasError() const { return error_[0] != '\0'; }
@@ -239,6 +247,8 @@ private:
         uint8_t  localCount = 0;
     };
 
+    bool execute(ui::UiHost& host, uint16_t pc, uint32_t gas, bool resumed);
+    void continueDebug(ui::UiHost& host);
     bool parseAndValidate();
     bool invokeHook(ui::UiHost& host, uint16_t funcIdx, const Value* args, uint8_t argc);
     bool runDrawHook(ui::UiHost& host);
