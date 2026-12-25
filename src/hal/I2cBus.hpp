@@ -24,6 +24,7 @@ public:
     bool isReady() const { return wire_ != nullptr; }
     bool probe(uint8_t addr);
     Result<uint8_t> readReg8(uint8_t addr, uint8_t reg);
+    size_t readRegs(uint8_t addr, uint8_t reg, uint8_t* out, size_t len);
     Error writeReg8(uint8_t addr, uint8_t reg, uint8_t value);
 
     // Scans 0x08..0x77 into caller-supplied buffer. Returns count found.

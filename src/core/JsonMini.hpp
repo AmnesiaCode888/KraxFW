@@ -303,11 +303,14 @@ inline size_t decodeBase64(const char* b64, uint8_t* out, size_t maxOut) {
     int bits = 0;
     bool seenPad = false;
 
+    int padCount = 0;
+
     for (const char* p = b64; *p != '\0'; ++p) {
         const char c = *p;
         if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
         if (c == '=') {
             seenPad = true;
+            if (++padCount > 2) return 0;
             continue;
         }
         if (seenPad) return 0;
@@ -322,6 +325,9 @@ inline size_t decodeBase64(const char* b64, uint8_t* out, size_t maxOut) {
         }
     }
     if (bits == 6) return 0;
+    if ((bits == 0 && padCount != 0) || (bits == 2 && padCount != 1) || (bits == 4 && padCount != 2)) {
+        return 0;
+    }
     return written;
 }
 

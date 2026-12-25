@@ -32,7 +32,6 @@ private:
     struct AddonFile {
         char     slug[41];
         uint32_t sizeBytes;
-        bool     isKbc;
     };
 
     struct RenderCtx {
@@ -47,7 +46,6 @@ private:
 
     void scanLittleFs(ui::UiHost& host);
     void inspectSelected();
-    void loadLuaPreview(const char* slug);
     void loadKbcMeta(const char* slug);
     void deleteSelected(ui::UiHost& host);
     bool launchVm(ui::UiHost& host, const char* slug);
@@ -61,8 +59,6 @@ private:
     ui::ListView list_{};
     View         view_ = View::List;
 
-    char         previewLines_[4][44]{};
-    size_t       previewCount_ = 0;
     char         kbcTitle_[40]{};
     char         kbcDesc_[48]{};
     char         kbcPerms_[44]{};
@@ -72,12 +68,16 @@ private:
 
     vm::KraxVm*  vm_ = nullptr;
     uint32_t     lastVmTickMs_ = 0;
+    uint32_t     lastLoadChipMs_ = 0;
     bool         backHeld_ = false;
     uint32_t     backPressMs_ = 0;
     bool         fsReady_ = false;
     bool         confirmingSnap_ = false;
 
-    static char  s_autoSlug[41];
+    static char        s_autoSlug[41];
+    static vm::KraxVm* s_activeVm_;
+    static uint32_t    s_pendingSession_;
+    static uint16_t    s_pendingBreakpoint_;
 };
 
 static_assert(sizeof(AddonsModule) <= 3500, "AddonsModule must fit in ScreenModuleAdapter arena");

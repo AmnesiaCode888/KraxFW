@@ -13,13 +13,13 @@
 namespace krax {
 
 char AddonsModule::s_autoSlug[41]{};
-static vm::KraxVm* activeVm = nullptr;
-static uint32_t pendingSession = 0;
-static uint16_t pendingBreakpoint = 0xffff;
+vm::KraxVm* AddonsModule::s_activeVm_ = nullptr;
+uint32_t AddonsModule::s_pendingSession_ = 0;
+uint16_t AddonsModule::s_pendingBreakpoint_ = 0xffff;
 
 void AddonsModule::prepareDebug(uint32_t session, uint16_t breakpoint) {
-    pendingSession = session;
-    pendingBreakpoint = breakpoint;
+    s_pendingSession_ = session;
+    s_pendingBreakpoint_ = breakpoint;
 }
 
 void AddonsModule::handleDebug(const char* line) {
@@ -27,32 +27,32 @@ void AddonsModule::handleDebug(const char* line) {
     char command[20]{};
     json_mini::extractUInt(line, "session", session);
     json_mini::extractString(line, "cmd", command, sizeof(command));
-    if (!session || !activeVm || activeVm->debug.session != session) {
+    if (!session || !s_activeVm_ || s_activeVm_->debug.session != session) {
         Serial.println("{\"v\":1,\"ok\":false,\"error\":\"debug_inactive\"}");
         return;
     }
-    auto& d = activeVm->debug;
+    auto& d = s_activeVm_->debug;
     d.lastPoll = millis();
-    if (!strcmp(command,"stop")) activeVm->requestStop();
-    else if (!strcmp(command,"pause")) { d.from = d.until = 0; d.step = true; }
-    else if (!strcmp(command,"step") || !strcmp(command,"continue")) {
+    if (!strcmp(command, "stop")) s_activeVm_->requestStop();
+    else if (!strcmp(command, "pause")) { d.from = d.until = 0; d.step = true; }
+    else if (!strcmp(command, "step") || !strcmp(command, "continue")) {
         if (d.paused) {
             size_t from = 0, until = 0;
             json_mini::extractUInt(line, "from", from);
             json_mini::extractUInt(line, "until", until);
             d.from = from <= d.pc ? from : 0;
             d.until = until <= 32768 ? until : 0;
-            d.step = !strcmp(command,"step");
+            d.step = !strcmp(command, "step");
             d.resume = true;
         }
     }
     char value[64]{}, escaped[160]{}, error[100]{};
-    if (json_mini::extractUInt(line,"slot",slot) && slot < 256)
-        activeVm->readDebugSlot(!strcmp(command,"local"), slot, value, sizeof(value));
-    json_mini::jsonEscape(value,escaped,sizeof(escaped));
-    json_mini::jsonEscape(activeVm->errorMsg(),error,sizeof(error));
+    if (json_mini::extractUInt(line, "slot", slot) && slot < 256)
+        s_activeVm_->readDebugSlot(!strcmp(command, "local"), slot, value, sizeof(value));
+    json_mini::jsonEscape(value, escaped, sizeof(escaped));
+    json_mini::jsonEscape(s_activeVm_->errorMsg(), error, sizeof(error));
     Serial.printf("{\"v\":1,\"op\":\"debug\",\"ok\":true,\"session\":%lu,\"pc\":%u,\"paused\":%s,\"value\":\"%s\",\"fault\":\"%s\"}\n",
-        static_cast<unsigned long>(session),d.pc,d.paused && !d.resume ? "true":"false",escaped,error);
+        static_cast<unsigned long>(session), d.pc, d.paused && !d.resume ? "true" : "false", escaped, error);
 }
 
 namespace {
@@ -68,19 +68,8 @@ constexpr ui::KeyHint kListKbcHints[] = {
     {"Esc", "Back"},
 };
 
-constexpr ui::KeyHint kListLuaHints[] = {
-    {"Ent", "View"},
-    {"X",   "Del"},
-    {"Esc", "Back"},
-};
-
 constexpr ui::KeyHint kInspectKbcHints[] = {
     {"Ent", "Run"},
-    {"X",   "Del"},
-    {"Esc", "Back"},
-};
-
-constexpr ui::KeyHint kInspectLuaHints[] = {
     {"X",   "Del"},
     {"Esc", "Back"},
 };
@@ -127,8 +116,8 @@ void formatPermSummary(uint16_t mask, char* out, size_t maxLen) {
     }
 }
 
-void buildAddonPath(char* out, size_t outSize, const char* slug, bool isKbc) {
-    snprintf(out, outSize, "/addons/%.40s.%s", slug ? slug : "", isKbc ? "kbc" : "lua");
+void buildAddonPath(char* out, size_t outSize, const char* slug) {
+    snprintf(out, outSize, "/addons/%.40s.kbc", slug ? slug : "");
 }
 
 bool isG0Action(const ui::InputAction& action) {
@@ -175,14 +164,14 @@ void AddonsModule::tryAutoLaunch(ui::UiHost& host) {
     }
     scanLittleFs(host);
     for (size_t i = 0; i < count_; ++i) {
-        if (files_[i].isKbc && strcmp(files_[i].slug, target) == 0) {
+        if (strcmp(files_[i].slug, target) == 0) {
             list_.configure(static_cast<uint16_t>(count_), host.profile().visibleRows, static_cast<uint16_t>(i));
             launchVm(host, target);
-            pendingSession = 0;
+            s_pendingSession_ = 0;
             return;
         }
     }
-    pendingSession = 0;
+    s_pendingSession_ = 0;
     host.toast("KBC add-on not found", ToastTone::Err);
 }
 
@@ -199,14 +188,11 @@ void AddonsModule::scanLittleFs(ui::UiHost& host) {
                     const char* base = rawName ? strrchr(rawName, '/') : nullptr;
                     const char* name = base ? base + 1 : (rawName ? rawName : "");
                     const size_t nlen = strlen(name);
-                    const bool isKbc = (nlen > 4 && strcmp(name + nlen - 4, ".kbc") == 0);
-                    const bool isLua = (!isKbc && nlen > 4 && strcmp(name + nlen - 4, ".lua") == 0);
-                    if (isKbc || isLua) {
+                    if (nlen > 4 && strcmp(name + nlen - 4, ".kbc") == 0) {
                         const size_t slugLen = (nlen - 4 < 40) ? (nlen - 4) : 40;
                         memcpy(files_[count_].slug, name, slugLen);
                         files_[count_].slug[slugLen] = '\0';
                         files_[count_].sizeBytes = static_cast<uint32_t>(f.size());
-                        files_[count_].isKbc = isKbc;
                         ++count_;
                     }
                 }
@@ -217,16 +203,11 @@ void AddonsModule::scanLittleFs(ui::UiHost& host) {
         }
     }
 
-    // Prioritize .kbc over .lua, sorted alphabetically within each group.
+    // Sort alphabetically by slug.
     for (size_t i = 1; i < count_; ++i) {
         const AddonFile key = files_[i];
         size_t j = i;
-        while (j > 0) {
-            const AddonFile& prev = files_[j - 1];
-            const bool outOfOrder = (key.isKbc != prev.isKbc)
-                ? key.isKbc
-                : (strcmp(key.slug, prev.slug) < 0);
-            if (!outOfOrder) break;
+        while (j > 0 && strcmp(key.slug, files_[j - 1].slug) < 0) {
             files_[j] = files_[j - 1];
             --j;
         }
@@ -235,31 +216,6 @@ void AddonsModule::scanLittleFs(ui::UiHost& host) {
 
     list_.configure(static_cast<uint16_t>(count_), host.profile().visibleRows, list_.selected());
     host.invalidate(Dirty::All);
-}
-
-void AddonsModule::loadLuaPreview(const char* slug) {
-    previewCount_ = 0;
-    if (!fsReady_ || !slug || !slug[0]) return;
-    char path[64]{};
-    buildAddonPath(path, sizeof(path), slug, false);
-    File f = LittleFS.open(path, FILE_READ);
-    if (!f) return;
-
-    while (f.available() && previewCount_ < 4) {
-        char buf[44]{};
-        size_t pos = 0;
-        while (f.available()) {
-            const int ch = f.read();
-            if (ch < 0 || ch == '\n') break;
-            if (ch == '\r') continue;
-            if (pos + 1 < sizeof(buf)) {
-                buf[pos++] = (ch >= 0x20 && ch <= 0x7E) ? static_cast<char>(ch) : ' ';
-            }
-        }
-        buf[pos] = '\0';
-        snprintf(previewLines_[previewCount_++], sizeof(previewLines_[0]), "%s", buf);
-    }
-    f.close();
 }
 
 void AddonsModule::loadKbcMeta(const char* slug) {
@@ -272,7 +228,7 @@ void AddonsModule::loadKbcMeta(const char* slug) {
 
     if (!fsReady_ || !slug || !slug[0]) return;
     char path[64]{};
-    buildAddonPath(path, sizeof(path), slug, true);
+    buildAddonPath(path, sizeof(path), slug);
     File f = LittleFS.open(path, FILE_READ);
     if (!f) return;
 
@@ -329,9 +285,7 @@ void AddonsModule::loadKbcMeta(const char* slug) {
 
 void AddonsModule::inspectSelected() {
     if (count_ == 0 || list_.selected() >= count_) return;
-    const auto& f = files_[list_.selected()];
-    if (f.isKbc) loadKbcMeta(f.slug);
-    else loadLuaPreview(f.slug);
+    loadKbcMeta(files_[list_.selected()].slug);
     view_ = View::Inspect;
 }
 
@@ -339,13 +293,11 @@ void AddonsModule::deleteSelected(ui::UiHost& host) {
     if (count_ == 0 || list_.selected() >= count_ || !fsReady_) return;
     const auto& item = files_[list_.selected()];
     char path[64]{};
-    buildAddonPath(path, sizeof(path), item.slug, item.isKbc);
+    buildAddonPath(path, sizeof(path), item.slug);
     if (LittleFS.remove(path)) {
-        if (item.isKbc) {
-            char kvPath[64]{};
-            snprintf(kvPath, sizeof(kvPath), "/addons/%.40s.kv", item.slug);
-            if (LittleFS.exists(kvPath)) LittleFS.remove(kvPath);
-        }
+        char kvPath[64]{};
+        snprintf(kvPath, sizeof(kvPath), "/addons/%.40s.kv", item.slug);
+        if (LittleFS.exists(kvPath)) LittleFS.remove(kvPath);
         host.toast("Removed", ToastTone::Ok);
     } else {
         host.toast("Delete failed", ToastTone::Err);
@@ -365,7 +317,7 @@ bool AddonsModule::launchVm(ui::UiHost& host, const char* slug) {
         return false;
     }
     char path[64]{};
-    buildAddonPath(path, sizeof(path), slug, true);
+    buildAddonPath(path, sizeof(path), slug);
     if (!vm_->loadFromFile(path, slug)) {
         host.toast(vm_->errorMsg()[0] ? vm_->errorMsg() : "Bad KBC", ToastTone::Err);
         delete vm_;
@@ -379,11 +331,11 @@ bool AddonsModule::launchVm(ui::UiHost& host, const char* slug) {
     confirmingSnap_ = false;
     host.clearConfirm();
 
-    activeVm = vm_;
-    vm_->debug.session = pendingSession;
+    s_activeVm_ = vm_;
+    vm_->debug.session = s_pendingSession_;
     vm_->debug.lastPoll = millis();
-    vm_->debug.breakpoint = pendingBreakpoint;
-    pendingSession = 0;
+    vm_->debug.breakpoint = s_pendingBreakpoint_;
+    s_pendingSession_ = 0;
     vm_->mount(host, slug);
     if (vm_->stopRequested()) {
         stopVm(host, false);
@@ -398,7 +350,7 @@ bool AddonsModule::launchVm(ui::UiHost& host, const char* slug) {
 
 void AddonsModule::stopVm(ui::UiHost& host, bool showToast) {
     if (vm_) {
-        activeVm = nullptr;
+        if (s_activeVm_ == vm_) s_activeVm_ = nullptr;
         vm_->unload(&host);
         delete vm_;
         vm_ = nullptr;
@@ -465,6 +417,10 @@ void AddonsModule::onTick(ui::UiHost& host, uint32_t nowMs) {
         }
         if (vm_->consumeDirty()) {
             host.invalidate(Dirty::Content);
+        }
+        if ((nowMs - lastLoadChipMs_) >= 500u) {
+            lastLoadChipMs_ = nowMs;
+            host.invalidate(Dirty::StatusBar);
         }
     }
 }
@@ -556,7 +512,7 @@ ui::ScreenResult AddonsModule::onAction(ui::UiHost& host, const ui::InputAction&
             if (host.isConfirming(kConfirmDeleteId)) {
                 host.clearConfirm();
                 deleteSelected(host);
-            } else if (item.isKbc) {
+            } else {
                 launchVm(host, item.slug);
             }
             return ui::ScreenResult::Stay;
@@ -624,13 +580,7 @@ ui::ScreenResult AddonsModule::onAction(ui::UiHost& host, const ui::InputAction&
     if (activated != 0xFFFFu && activated < count_) {
         host.clearConfirm();
         confirmingSnap_ = false;
-        const auto& item = files_[activated];
-        if (item.isKbc) {
-            launchVm(host, item.slug);
-        } else {
-            inspectSelected();
-            host.invalidate(Dirty::All);
-        }
+        launchVm(host, files_[activated].slug);
     }
     return ui::ScreenResult::Stay;
 }
@@ -641,12 +591,12 @@ ui::ListItem AddonsModule::provideItem(const void* ctx, uint16_t index) {
     if (!rctx || !rctx->self || index >= rctx->self->count_) return item;
     const auto& f = rctx->self->files_[index];
     item.title = f.slug;
-    item.badge = f.isKbc ? "VM" : "TXT";
+    item.badge = "VM";
     item.icon = ui::ModuleIcon::Script;
     item.showNumber = false;
-    item.showChevron = f.isKbc;
+    item.showChevron = true;
     if (rctx->theme) {
-        item.badgeColor = f.isKbc ? rctx->theme->accentBright : rctx->theme->textDim;
+        item.badgeColor = rctx->theme->accentBright;
     }
     return item;
 }
@@ -667,14 +617,13 @@ void AddonsModule::onDraw(const ui::UiHost& host, ui::BandPainter& p) {
         const ui::Rect hdrRect{panel.x, panel.y, panel.w, 30};
         if (p.intersects(hdrRect.y, hdrRect.h)) {
             ui::drawCard(p, t, hdrRect, confirming);
-            const char* badge = confirming ? "CONFIRM?" : (item.isKbc ? "VM" : "TXT");
-            const uint16_t bFg = confirming ? t.bg : (item.isKbc ? t.onAccent : t.textSecondary);
-            const uint16_t bBg = confirming ? t.danger : (item.isKbc ? t.accent : t.surfaceHi);
+            const char* badge = confirming ? "CONFIRM?" : "VM";
+            const uint16_t bFg = confirming ? t.bg : t.onAccent;
+            const uint16_t bBg = confirming ? t.danger : t.accent;
             ui::drawBadge(p, t, static_cast<int16_t>(hdrRect.right() - 8),
                           static_cast<int16_t>(hdrRect.y + 10), badge, bFg, bBg);
 
-            const char* headTitle = item.isKbc ? kbcTitle_ : item.slug;
-            p.drawTextEllipsized(headTitle, static_cast<int16_t>(hdrRect.x + 9),
+            p.drawTextEllipsized(kbcTitle_, static_cast<int16_t>(hdrRect.x + 9),
                                  static_cast<int16_t>(hdrRect.y + 10),
                                  static_cast<int16_t>(hdrRect.w - 64), t.textPrimary, ui::FontRole::Title);
 
@@ -689,39 +638,24 @@ void AddonsModule::onDraw(const ui::UiHost& host, ui::BandPainter& p) {
                                 static_cast<int16_t>(panel.h - 34)};
         ui::drawCard(p, t, bodyRect);
 
-        if (item.isKbc) {
-            ui::drawKeyValueRow(p, t, static_cast<int16_t>(bodyRect.x + 9),
-                                static_cast<int16_t>(bodyRect.y + 14),
-                                static_cast<int16_t>(bodyRect.w - 18),
-                                "Perms", kbcPerms_, kbcValid_ ? t.accentBright : t.danger);
-            ui::drawKeyValueRow(p, t, static_cast<int16_t>(bodyRect.x + 9),
-                                static_cast<int16_t>(bodyRect.y + 31),
-                                static_cast<int16_t>(bodyRect.w - 18),
-                                "Stats", kbcStats_, t.textPrimary);
-            if (kbcDesc_[0]) {
-                p.drawTextEllipsized(kbcDesc_, static_cast<int16_t>(bodyRect.x + 9),
-                                     static_cast<int16_t>(bodyRect.y + 49),
-                                     static_cast<int16_t>(bodyRect.w - 18),
-                                     t.textSecondary, ui::FontRole::Micro);
-            } else {
-                ui::drawKeyValueRow(p, t, static_cast<int16_t>(bodyRect.x + 9),
-                                    static_cast<int16_t>(bodyRect.y + 49),
-                                    static_cast<int16_t>(bodyRect.w - 18),
-                                    "Input", kbcRawKeys_ ? "RawKeys" : "Standard", t.textSecondary);
-            }
-        } else {
-            int16_t y = static_cast<int16_t>(bodyRect.y + 11);
-            for (size_t i = 0; i < previewCount_ && i < 4; ++i) {
-                p.drawTextEllipsized(previewLines_[i], static_cast<int16_t>(bodyRect.x + 9), y,
-                                     static_cast<int16_t>(bodyRect.w - 18),
-                                     t.textSecondary, ui::FontRole::Mono);
-                y = static_cast<int16_t>(y + 12);
-            }
-            p.drawTextEllipsized("Compile to .kbc on krax.app",
-                                 static_cast<int16_t>(bodyRect.x + 9),
-                                 static_cast<int16_t>(bodyRect.bottom() - 9),
+        ui::drawKeyValueRow(p, t, static_cast<int16_t>(bodyRect.x + 9),
+                            static_cast<int16_t>(bodyRect.y + 14),
+                            static_cast<int16_t>(bodyRect.w - 18),
+                            "Perms", kbcPerms_, kbcValid_ ? t.accentBright : t.danger);
+        ui::drawKeyValueRow(p, t, static_cast<int16_t>(bodyRect.x + 9),
+                            static_cast<int16_t>(bodyRect.y + 31),
+                            static_cast<int16_t>(bodyRect.w - 18),
+                            "Stats", kbcStats_, t.textPrimary);
+        if (kbcDesc_[0]) {
+            p.drawTextEllipsized(kbcDesc_, static_cast<int16_t>(bodyRect.x + 9),
+                                 static_cast<int16_t>(bodyRect.y + 49),
                                  static_cast<int16_t>(bodyRect.w - 18),
-                                 t.textDim, ui::FontRole::Micro);
+                                 t.textSecondary, ui::FontRole::Micro);
+        } else {
+            ui::drawKeyValueRow(p, t, static_cast<int16_t>(bodyRect.x + 9),
+                                static_cast<int16_t>(bodyRect.y + 49),
+                                static_cast<int16_t>(bodyRect.w - 18),
+                                "Input", kbcRawKeys_ ? "RawKeys" : "Standard", t.textSecondary);
         }
         return;
     }
@@ -749,15 +683,15 @@ bool AddonsModule::statusChip(const ui::UiHost& host, char* out, size_t maxLen, 
             outColor = t.danger;
             snprintf(out, maxLen, "ERR");
         } else {
-            outColor = t.ok;
-            snprintf(out, maxLen, "VM");
+            const uint8_t pct = vm_->loadPct();
+            outColor = pct >= 85 ? t.danger : (pct >= 60 ? t.warn : t.ok);
+            snprintf(out, maxLen, "VM %u%%", static_cast<unsigned>(pct));
         }
         return true;
     }
     if (view_ == View::Inspect && list_.selected() < count_) {
-        const bool kbc = files_[list_.selected()].isKbc;
-        outColor = kbc ? t.accentBright : t.textDim;
-        snprintf(out, maxLen, "%s", kbc ? "VM" : "TXT");
+        outColor = t.accentBright;
+        snprintf(out, maxLen, "VM");
         return true;
     }
     if (count_ > 0) {
@@ -781,25 +715,15 @@ const ui::KeyHint* AddonsModule::footerHints(size_t& outCount) const {
         return kConfirmDelHints;
     }
     if (view_ == View::Inspect) {
-        const bool isKbc = (list_.selected() < count_) && files_[list_.selected()].isKbc;
-        if (isKbc) {
-            outCount = sizeof(kInspectKbcHints) / sizeof(kInspectKbcHints[0]);
-            return kInspectKbcHints;
-        }
-        outCount = sizeof(kInspectLuaHints) / sizeof(kInspectLuaHints[0]);
-        return kInspectLuaHints;
+        outCount = sizeof(kInspectKbcHints) / sizeof(kInspectKbcHints[0]);
+        return kInspectKbcHints;
     }
     if (count_ == 0) {
         outCount = sizeof(kEmptyHints) / sizeof(kEmptyHints[0]);
         return kEmptyHints;
     }
-    const bool isKbc = (list_.selected() < count_) && files_[list_.selected()].isKbc;
-    if (isKbc) {
-        outCount = sizeof(kListKbcHints) / sizeof(kListKbcHints[0]);
-        return kListKbcHints;
-    }
-    outCount = sizeof(kListLuaHints) / sizeof(kListLuaHints[0]);
-    return kListLuaHints;
+    outCount = sizeof(kListKbcHints) / sizeof(kListKbcHints[0]);
+    return kListKbcHints;
 }
 
 } // namespace krax

@@ -62,17 +62,27 @@ void SystemInfoModule::onRender(AppContext& ctx, ui::BandPainter& p) {
     char val[32];
 
     if (tab_ == 0) {
+        const auto& load = currentLoadStats();
         snprintf(val, sizeof(val), "%s v%s", FirmwareInfo::kName, FirmwareInfo::kVersion);
-        ui::drawKeyValueRow(p, t, card.x + 11, card.y + 13, card.w - 22, "Firmware", val, t.accentBright);
+        ui::drawKeyValueRow(p, t, card.x + 11, card.y + 11, card.w - 22, "Firmware", val, t.accentBright);
 
-        snprintf(val, sizeof(val), "%s r%u (%uC)", snap_.chipModel, snap_.chipRevision, snap_.chipCores);
-        ui::drawKeyValueRow(p, t, card.x + 11, card.y + 30, card.w - 22, "Chip", val, t.textPrimary);
+        snprintf(val, sizeof(val), "%s r%u · %luMHz", snap_.chipModel, snap_.chipRevision,
+                 static_cast<unsigned long>(snap_.cpuFreqMhz));
+        ui::drawKeyValueRow(p, t, card.x + 11, card.y + 26, card.w - 22, "Chip", val, t.textPrimary);
 
-        snprintf(val, sizeof(val), "%lu MHz", static_cast<unsigned long>(snap_.cpuFreqMhz));
-        ui::drawKeyValueRow(p, t, card.x + 11, card.y + 47, card.w - 22, "Clock", val, t.textPrimary);
+        const uint16_t cpuCol = load.cpuPct >= 80 ? t.danger : (load.cpuPct >= 50 ? t.warn : t.ok);
+        const uint32_t busyTenths = (load.loopBusyUs + 50u) / 100u;
+        snprintf(val, sizeof(val), "%u%% · %lu.%lums",
+                 static_cast<unsigned>(load.cpuPct),
+                 static_cast<unsigned long>(busyTenths / 10u),
+                 static_cast<unsigned long>(busyTenths % 10u));
+        ui::drawKeyValueRow(p, t, card.x + 11, card.y + 42, card.w - 22, "CPU Load", val, cpuCol);
+        ui::drawProgressBar(p, t, {static_cast<int16_t>(card.x + 11), static_cast<int16_t>(card.y + 51),
+                                   static_cast<int16_t>(card.w - 22), 4}, load.cpuPct, cpuCol);
 
-        snprintf(val, sizeof(val), "%lu s", static_cast<unsigned long>(snap_.uptimeSec));
-        ui::drawKeyValueRow(p, t, card.x + 11, card.y + 63, card.w - 22, "Uptime", val, t.textSecondary);
+        snprintf(val, sizeof(val), "%lu s%s", static_cast<unsigned long>(snap_.uptimeSec),
+                 load.vmActive ? " · VM ON" : "");
+        ui::drawKeyValueRow(p, t, card.x + 11, card.y + 64, card.w - 22, "Uptime", val, t.textSecondary);
         return;
     }
 

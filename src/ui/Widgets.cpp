@@ -76,10 +76,14 @@ void drawStatusBar(BandPainter& p, const Theme& t, const StatusBarModel& model) 
     rx = static_cast<int16_t>(rx - p.textWidth(pctBuf, FontRole::Mono) - 6);
 
     if (model.showHeapHud) {
-        char heapBuf[12];
-        snprintf(heapBuf, sizeof(heapBuf), "%luK", static_cast<unsigned long>(model.freeHeapBytes / 1024u));
-        p.drawTextMidRight(heapBuf, rx, cy, t.accentBright, FontRole::Mono);
-        rx = static_cast<int16_t>(rx - p.textWidth(heapBuf, FontRole::Mono) - 6);
+        char hudBuf[18];
+        snprintf(hudBuf, sizeof(hudBuf), "%u%% %luK",
+                 static_cast<unsigned>(model.cpuLoadPct),
+                 static_cast<unsigned long>(model.freeHeapBytes / 1024u));
+        const uint16_t hudCol = model.cpuLoadPct >= 80 ? t.danger :
+                                model.cpuLoadPct >= 50 ? t.warn : t.accentBright;
+        p.drawTextMidRight(hudBuf, rx, cy, hudCol, FontRole::Mono);
+        rx = static_cast<int16_t>(rx - p.textWidth(hudBuf, FontRole::Mono) - 6);
     }
 
     if (model.capsLock) {

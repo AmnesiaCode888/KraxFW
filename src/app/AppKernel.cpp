@@ -9,6 +9,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp32-hal-cpu.h>
+#include <esp_timer.h>
 #include <cstdio>
 #include <cstring>
 
@@ -601,6 +602,7 @@ void AppKernel::renderDirty(uint32_t nowMs) {
         sb.powerState = hal_.power.state();
         sb.showHeapHud = config_.showHeapHud;
         sb.freeHeapBytes = currentFreeHeap();
+        sb.cpuLoadPct = currentLoadStats().cpuPct;
         sb.capsLock = (hal_.keyboard.modifiers() & KeyMod::Caps) != 0;
 
         // StatusBar height is 16px = exactly one single strip transfer (<1 ms SPI)
@@ -671,6 +673,9 @@ void AppKernel::renderDirty(uint32_t nowMs) {
 }
 
 void AppKernel::tick() {
+    static int64_t s_prevTickUs = 0;
+    const int64_t tickStartUs = esp_timer_get_time();
+
     usbProvisioner_.poll(services_, &AppKernel::toastToneCallback, &AppKernel::openModuleCallback);
     processPendingModule();
     hal_.keyboard.poll(millis());
@@ -797,6 +802,14 @@ void AppKernel::tick() {
     updateIdleDimmer(nowMs);
     // Sample after input dispatch so a newly started reveal cannot predate its timestamp.
     renderDirty(millis());
+
+    const int64_t tickEndUs = esp_timer_get_time();
+    const uint32_t busyUs = tickEndUs > tickStartUs ? static_cast<uint32_t>(tickEndUs - tickStartUs) : 0;
+    const uint32_t periodUs = (s_prevTickUs > 0 && tickStartUs > s_prevTickUs)
+        ? static_cast<uint32_t>(tickStartUs - s_prevTickUs)
+        : busyUs;
+    s_prevTickUs = tickStartUs;
+    recordLoopTick(busyUs, periodUs);
 
     delay(deepSleeping_ ? 100 : 5);
 }

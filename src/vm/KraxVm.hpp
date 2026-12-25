@@ -171,6 +171,11 @@ public:
     uint16_t permMask() const { return header_.permMask; }
     const KbcHeader& header() const { return header_; }
 
+    uint32_t lastGasUsed() const { return lastGasUsed_; }
+    uint32_t peakGas() const { return peakGas_; }
+    uint32_t lastFrameUs() const { return lastFrameUs_; }
+    uint8_t  loadPct() const { return vmLoadPct_; }
+
     bool hasCustomFooter() const { return customFooterCount_ > 0; }
     const ui::KeyHint* customFooterHints(size_t& outCount) const;
 
@@ -257,7 +262,7 @@ private:
     void setError(const char* msg);
     void compactDynStrings();
     void gcArrays();
-    void markValue(const Value& v, bool* liveStrs, bool* liveArrs, uint8_t depth) const;
+    void markLive(bool* liveStrs, bool* liveArrs) const;
 
     bool push(const Value& v);
     bool pop(Value& out);
@@ -300,6 +305,11 @@ private:
     uint8_t     lastActionKind_ = 0;
     char        lastActionCh_ = 0;
     bool        lastActionRepeat_ = false;
+
+    uint32_t    lastGasUsed_ = 0;
+    uint32_t    peakGas_ = 0;
+    uint32_t    lastFrameUs_ = 0;
+    uint8_t     vmLoadPct_ = 0;
 
     char        footerKeys_[3][12]{};
     char        footerLbls_[3][16]{};

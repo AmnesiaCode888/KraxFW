@@ -76,6 +76,24 @@ Result<uint8_t> I2cBus::readReg8(uint8_t addr, uint8_t reg) {
     return Result<uint8_t>::success(val);
 }
 
+size_t I2cBus::readRegs(uint8_t addr, uint8_t reg, uint8_t* out, size_t len) {
+    if (!wire_ || !out || len == 0 || !lock()) return 0;
+
+    wire_->beginTransmission(addr);
+    wire_->write(reg);
+    if (wire_->endTransmission(false) != 0) {
+        unlock();
+        return 0;
+    }
+    const size_t got = wire_->requestFrom(addr, len, true);
+    size_t n = 0;
+    while (n < got && wire_->available()) {
+        out[n++] = static_cast<uint8_t>(wire_->read());
+    }
+    unlock();
+    return n;
+}
+
 Error I2cBus::writeReg8(uint8_t addr, uint8_t reg, uint8_t value) {
     if (!wire_) return Error::NotReady;
     if (!lock()) return Error::Timeout;

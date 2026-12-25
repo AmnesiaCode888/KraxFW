@@ -15,6 +15,7 @@ output/
 __pycache__/
 
 # Local sync / scratch folders
+.playwright-cli/
 weppy-project-sync/
 krax/
 desingskills/

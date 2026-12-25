@@ -174,17 +174,21 @@ void UsbProvisioner::sendHello(const ServiceHub& services) {
     char escErr[96]{};
     json_mini::jsonEscape(services.net.statusText(), escErr, sizeof(escErr));
 
+    const auto mem = currentFreeHeap();
+    const auto& load = currentLoadStats();
     Serial.printf(
         "{\"v\":1,\"ok\":true,\"hw_uid\":\"%s\",\"board\":\"cardputer-adv\",\"fw_version\":\"%s\","
         "\"app_mode\":\"%s\",\"supports_usb_ota\":true,\"supports_kbc\":true,\"supports_debug\":true,\"max_chunk\":%u,"
-        "\"heap_free\":%lu,\"fs_total\":%lu,\"fs_used\":%lu,\"wifi_saved_count\":%u,"
+        "\"heap_free\":%lu,\"cpu_pct\":%u,\"vm_load_pct\":%u,\"fs_total\":%lu,\"fs_used\":%lu,\"wifi_saved_count\":%u,"
         "\"wifi_connected\":%s,\"wifi_ssid\":\"%s\",\"wifi_ip\":\"%s\","
         "\"wifi_status\":\"%s\",\"wifi_err\":\"%s\",\"wifi_reason\":%u}\n",
         uid,
         FirmwareInfo::kVersion,
         services.net.isOnlineMode() ? "online" : "offline",
         static_cast<unsigned>(kMaxChunkBytes),
-        static_cast<unsigned long>(currentFreeHeap()),
+        static_cast<unsigned long>(mem),
+        static_cast<unsigned>(load.cpuPct),
+        static_cast<unsigned>(load.vmLoadPct),
         static_cast<unsigned long>(fsTotal),
         static_cast<unsigned long>(fsUsed),
         static_cast<unsigned>(services.net.savedCount()),
@@ -321,8 +325,6 @@ void UsbProvisioner::handleAddonList(const char* line) {
                     const char* ext = nullptr;
                     if (nlen > 4 && strcmp(name + nlen - 4, ".kbc") == 0) {
                         ext = "kbc";
-                    } else if (nlen > 4 && strcmp(name + nlen - 4, ".lua") == 0) {
-                        ext = "lua";
                     }
 
                     if (ext && nlen - 4 <= 40) {
@@ -406,9 +408,8 @@ void UsbProvisioner::handleAddonBegin(const char* line) {
     char ext[8] = "kbc";
     const char* extVal = json_mini::findKeyValue(line, "ext");
     if (extVal && !json_mini::detail::isJsonNull(extVal)) {
-        if (!json_mini::extractString(line, "ext", ext, sizeof(ext)) ||
-            (strcmp(ext, "kbc") != 0 && strcmp(ext, "lua") != 0)) {
-            sendError("invalid_ext");
+        if (!json_mini::extractString(line, "ext", ext, sizeof(ext)) || strcmp(ext, "kbc") != 0) {
+            sendError(strcmp(ext, "lua") == 0 ? "kbc_required" : "invalid_ext");
             return;
         }
     }
@@ -523,19 +524,22 @@ void UsbProvisioner::handleAddonCommit(const char* line, ToastFn onToast) {
     json_mini::crc32Hex(addonCrc_, crcHex);
 
     const char* crcVal = json_mini::findKeyValue(line, "crc32");
-    if (crcVal && !json_mini::detail::isJsonNull(crcVal)) {
-        char expectedCrc[16]{};
-        if (!json_mini::extractString(line, "crc32", expectedCrc, sizeof(expectedCrc)) ||
-            !isValidHexLen(expectedCrc, 8)) {
-            cleanupAddonTmp();
-            sendError("invalid_crc32");
-            return;
-        }
-        if (!equalsIgnoreCase(crcHex, expectedCrc)) {
-            cleanupAddonTmp();
-            sendError("crc32_mismatch");
-            return;
-        }
+    if (!crcVal || json_mini::detail::isJsonNull(crcVal)) {
+        cleanupAddonTmp();
+        sendError("crc32_required");
+        return;
+    }
+    char expectedCrc[16]{};
+    if (!json_mini::extractString(line, "crc32", expectedCrc, sizeof(expectedCrc)) ||
+        !isValidHexLen(expectedCrc, 8)) {
+        cleanupAddonTmp();
+        sendError("invalid_crc32");
+        return;
+    }
+    if (!equalsIgnoreCase(crcHex, expectedCrc)) {
+        cleanupAddonTmp();
+        sendError("crc32_mismatch");
+        return;
     }
 
     char tmpPath[64]{};
@@ -675,16 +679,17 @@ void UsbProvisioner::handleOtaBegin(const char* line, ToastFn onToast) {
         return;
     }
 
-    bool hasSha = false;
-    char sha[65]{};
     const char* shaVal = json_mini::findKeyValue(line, "sha256");
-    if (shaVal && !json_mini::detail::isJsonNull(shaVal)) {
-        if (!json_mini::extractString(line, "sha256", sha, sizeof(sha)) || !isValidHexLen(sha, 64)) {
-            sendError("invalid_sha256");
-            return;
-        }
-        hasSha = true;
+    if (!shaVal || json_mini::detail::isJsonNull(shaVal)) {
+        sendError("sha256_required");
+        return;
     }
+    char sha[65]{};
+    if (!json_mini::extractString(line, "sha256", sha, sizeof(sha)) || !isValidHexLen(sha, 64)) {
+        sendError("invalid_sha256");
+        return;
+    }
+    const bool hasSha = true;
 
     esp_ota_handle_t handle = 0;
     if (esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &handle) != ESP_OK) {

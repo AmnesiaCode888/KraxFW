@@ -109,7 +109,7 @@ static const ModuleEntry kEntries[] = {
     {{"ir.code", "Custom code", "HEX", Category::Signals, ModuleIcon::HexCode, false},
      [](void* a) { return makeInArena<IrRemoteModule>(a, IrRemoteModule::Tool::Custom); }},
 
-    // User Add-ons (LittleFS /addons/*.kbc & *.lua uploaded via USB-C — starts empty)
+    // User Add-ons (LittleFS /addons/*.kbc uploaded via USB-C — starts empty)
     {{"addons.list", "Add-ons", "KBC", Category::Addons, ModuleIcon::Script, false},
      [](void* a) { return makeInArena<ScreenModuleAdapter<AddonsModule>>(a); }},
 };

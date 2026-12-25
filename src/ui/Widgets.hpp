@@ -25,6 +25,7 @@ struct StatusBarModel {
     PowerState powerState = PowerState::Unknown;
     bool showHeapHud = false;
     uint32_t freeHeapBytes = 0;
+    uint8_t cpuLoadPct = 0;
     bool capsLock = false;
     const char* contextLabel = nullptr; // Optional live pill ("12", "USB", "BT", "INT")
     uint16_t contextColor = 0;

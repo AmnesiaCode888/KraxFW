@@ -1,10 +1,12 @@
 #include "KraxVm.hpp"
 #include "core/LittleFsMount.hpp"
 #include "core/Logger.hpp"
+#include "core/MemoryStats.hpp"
 #include "ui/Components.hpp"
 #include "ui/Layout.hpp"
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <esp_timer.h>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -298,7 +300,13 @@ bool KraxVm::parseAndValidate() {
     halted_ = false;
     stopRequested_ = false;
     keepAwake_ = false;
+    dirty_ = false;
     customFooterCount_ = 0;
+    lastGasUsed_ = 0;
+    peakGas_ = 0;
+    lastFrameUs_ = 0;
+    vmLoadPct_ = 0;
+    clearVmLoad();
     dl_.clear();
     lastDlDigest_ = dl_.digest();
     return true;
@@ -372,17 +380,31 @@ const char* KraxVm::resolveStr(const Value& v) const {
     return "";
 }
 
-void KraxVm::markValue(const Value& v, bool* liveStrs, bool* liveArrs, uint8_t depth) const {
-    if (v.type == Value::StrRef && v.u >= 0x8000u) {
-        const uint32_t slot = v.u - 0x8000u;
-        if (slot < kMaxDynStrs) liveStrs[slot] = true;
-    } else if (v.type == Value::ArrRef && v.u < kMaxArrays && depth < 4u) {
-        if (!liveArrs[v.u]) {
-            liveArrs[v.u] = true;
-            const auto& arr = arrays_[v.u];
-            for (uint8_t i = 0; i < arr.len; ++i) {
-                markValue(arr.items[i], liveStrs, liveArrs, static_cast<uint8_t>(depth + 1u));
+void KraxVm::markLive(bool* liveStrs, bool* liveArrs) const {
+    uint8_t queue[kMaxArrays]{};
+    uint8_t qHead = 0;
+    uint8_t qTail = 0;
+
+    auto mark = [&](const Value& v) {
+        if (v.type == Value::StrRef && v.u >= 0x8000u) {
+            const uint32_t slot = v.u - 0x8000u;
+            if (slot < kMaxDynStrs) liveStrs[slot] = true;
+        } else if (v.type == Value::ArrRef && v.u < kMaxArrays) {
+            if (!liveArrs[v.u]) {
+                liveArrs[v.u] = true;
+                if (qTail < kMaxArrays) queue[qTail++] = static_cast<uint8_t>(v.u);
             }
+        }
+    };
+
+    for (uint16_t i = 0; i < header_.globalCount; ++i) mark(globals_[i]);
+    for (uint16_t i = 0; i < sp_; ++i) mark(stack_[i]);
+    for (uint16_t i = 0; i < localTop_; ++i) mark(locals_[i]);
+
+    while (qHead < qTail) {
+        const auto& arr = arrays_[queue[qHead++]];
+        for (uint8_t i = 0; i < arr.len; ++i) {
+            mark(arr.items[i]);
         }
     }
 }
@@ -390,9 +412,7 @@ void KraxVm::markValue(const Value& v, bool* liveStrs, bool* liveArrs, uint8_t d
 void KraxVm::compactDynStrings() {
     bool liveStrs[kMaxDynStrs]{};
     bool liveArrs[kMaxArrays]{};
-    for (uint16_t i = 0; i < header_.globalCount; ++i) markValue(globals_[i], liveStrs, liveArrs, 0);
-    for (uint16_t i = 0; i < sp_; ++i) markValue(stack_[i], liveStrs, liveArrs, 0);
-    for (uint16_t i = 0; i < localTop_; ++i) markValue(locals_[i], liveStrs, liveArrs, 0);
+    markLive(liveStrs, liveArrs);
 
     uint8_t order[kMaxDynStrs]{};
     uint8_t count = 0;
@@ -432,9 +452,7 @@ void KraxVm::compactDynStrings() {
 void KraxVm::gcArrays() {
     bool liveStrs[kMaxDynStrs]{};
     bool liveArrs[kMaxArrays]{};
-    for (uint16_t i = 0; i < header_.globalCount; ++i) markValue(globals_[i], liveStrs, liveArrs, 0);
-    for (uint16_t i = 0; i < sp_; ++i) markValue(stack_[i], liveStrs, liveArrs, 0);
-    for (uint16_t i = 0; i < localTop_; ++i) markValue(locals_[i], liveStrs, liveArrs, 0);
+    markLive(liveStrs, liveArrs);
 
     for (uint8_t i = 0; i < kMaxArrays; ++i) {
         if (!liveArrs[i]) {
@@ -461,6 +479,7 @@ Value KraxVm::allocDynStr(const char* s, size_t len) {
         slot = findFreeSlot();
     }
     if (slot < 0 || static_cast<size_t>(dynStrUsed_) + len + 1u > kDynStrPoolLen) {
+        setError("Str pool full");
         return Value::strRef(0xFFFFu);
     }
 
@@ -713,8 +732,10 @@ void KraxVm::continueDebug(ui::UiHost& host) {
     if (root == header_.initFn && header_.fnMount != kKbcInvalidFunc) {
         if (!invokeHook(host, header_.fnMount, nullptr, 0) || debug.paused || stopRequested_) return;
     }
-    if (root != header_.fnDraw) runDrawHook(host);
-    dirty_ = true;
+    if (root != header_.fnDraw && root != header_.fnUnmount) {
+        runDrawHook(host);
+        dirty_ = true;
+    }
 }
 
 bool KraxVm::execute(ui::UiHost& host, uint16_t pc, uint32_t gas, bool resumed) {
@@ -732,6 +753,8 @@ bool KraxVm::execute(ui::UiHost& host, uint16_t pc, uint32_t gas, bool resumed) 
         }
         resumed = false;
         if (++gas > kGasLimit) {
+            lastGasUsed_ = gas;
+            if (gas > peakGas_) peakGas_ = gas;
             setError("Gas limit");
             break;
         }
@@ -1075,6 +1098,15 @@ bool KraxVm::execute(ui::UiHost& host, uint16_t pc, uint32_t gas, bool resumed) 
                     sysArgs[i] = stack_[argStart + i];
                 }
                 sp_ = argStart;
+                const uint16_t reqPerm = requiredPermForSyscall(sysId);
+                if (reqPerm == 0) {
+                    setError("Bad syscall");
+                    break;
+                }
+                if ((header_.permMask & reqPerm) == 0) {
+                    setError("Perm denied");
+                    break;
+                }
                 const Value ret = dispatchSyscall(host, sysId, sysArgs, copyN);
                 if (!stopRequested_ && !hasError()) {
                     push(ret);
@@ -1090,6 +1122,8 @@ bool KraxVm::execute(ui::UiHost& host, uint16_t pc, uint32_t gas, bool resumed) 
     sp_ = 0;
     localTop_ = 0;
     frameDepth_ = 0;
+    lastGasUsed_ = gas;
+    if (gas > peakGas_) peakGas_ = gas;
     return !hasError();
 }
 
@@ -1144,6 +1178,7 @@ bool KraxVm::mount(ui::UiHost& host, const char* slug) {
 void KraxVm::tick(ui::UiHost& host, uint32_t nowMs) {
     if (!mounted_ || hasError() || stopRequested_) return;
     if (debug.paused) { continueDebug(host); return; }
+    const int64_t t0 = esp_timer_get_time();
     if (header_.fnTick != kKbcInvalidFunc) {
         const KbcFuncDesc& fn = funcs_[header_.fnTick];
         Value args[2]{};
@@ -1168,6 +1203,14 @@ void KraxVm::tick(ui::UiHost& host, uint32_t nowMs) {
             dirty_ = true;
         }
     }
+    const int64_t t1 = esp_timer_get_time();
+    lastFrameUs_ = t1 > t0 ? static_cast<uint32_t>(t1 - t0) : 0;
+    const uint32_t gasPct = (lastGasUsed_ * 100u) / kGasLimit;
+    const uint32_t timePct = (lastFrameUs_ * 100u) / 33000u; // 33 ms tick budget
+    const uint8_t rawLoad = static_cast<uint8_t>((gasPct > timePct ? gasPct : timePct) > 100u
+        ? 100u : (gasPct > timePct ? gasPct : timePct));
+    vmLoadPct_ = static_cast<uint8_t>((vmLoadPct_ * 2u + rawLoad) / 3u);
+    recordVmLoad(true, lastGasUsed_, peakGas_, lastFrameUs_, vmLoadPct_);
     if (hasError() || stopRequested_) {
         releaseAllHardware(host);
     }
@@ -1304,14 +1347,28 @@ void KraxVm::renderDisplayList(const ui::UiHost& host, ui::BandPainter& p) const
             case DrawOp::Bar: {
                 const uint8_t pct = c.p1 < 0 ? 0 : (c.p1 > 100 ? 100 : static_cast<uint8_t>(c.p1));
                 const uint16_t col = (c.flags & 0x80u) ? t.accentBright : c.color;
-                ui::drawProgressBar(p, t, {c.x, static_cast<int16_t>(oy + c.y), c.w, c.h}, pct, col);
+                const ui::Rect barR{c.x, static_cast<int16_t>(oy + c.y), c.w, c.h};
+                if (c.flags & 0x40u) {
+                    const int16_t rad = static_cast<int16_t>(barR.h / 2);
+                    p.fillRoundRect(barR, rad, c.bgColor);
+                    if (pct > 0) {
+                        const int16_t fillW = static_cast<int16_t>((barR.w * pct) / 100);
+                        if (fillW > 0) {
+                            p.fillRoundRect({barR.x, barR.y, fillW, barR.h}, rad, col);
+                        }
+                    }
+                } else {
+                    ui::drawProgressBar(p, t, barR, pct, col);
+                }
                 break;
             }
             case DrawOp::Qr: {
                 const int16_t qy = static_cast<int16_t>(oy + c.y);
                 const ui::Rect box{c.x, qy, c.w, c.w};
                 if (!p.intersects(box.y, box.h)) break;
-                p.fillRoundRect(box, 4, t.qrPaper());
+                const uint16_t paper = (c.flags & 0x01u) ? c.bgColor : t.qrPaper();
+                const uint16_t ink = (c.flags & 0x02u) ? c.color : t.qrInk();
+                p.fillRoundRect(box, 4, paper);
                 if (dl_.qrValid && dl_.qr.size > 0) {
                     const int16_t avail = static_cast<int16_t>(box.w - 8);
                     const int16_t modPx = static_cast<int16_t>(avail / dl_.qr.size);
@@ -1324,7 +1381,7 @@ void KraxVm::renderDisplayList(const ui::UiHost& host, ui::BandPainter& p) const
                             if (!p.intersects(py, modPx)) continue;
                             for (uint_fast8_t mx = 0; mx < dl_.qr.size; ++mx) {
                                 if (lgfx_qrcode_getModule(const_cast<QRCode*>(&dl_.qr), mx, my)) {
-                                    p.fillRect(static_cast<int16_t>(ox + mx * modPx), py, modPx, modPx, t.qrInk());
+                                    p.fillRect(static_cast<int16_t>(ox + mx * modPx), py, modPx, modPx, ink);
                                 }
                             }
                         }

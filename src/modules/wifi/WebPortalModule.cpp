@@ -1,4 +1,5 @@
 #include "WebPortalModule.hpp"
+#include "core/JsonMini.hpp"
 #include "core/LittleFsMount.hpp"
 #include "services/ServiceHub.hpp"
 #include "ui/Layout.hpp"
@@ -8,6 +9,7 @@
 #include <LittleFS.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_system.h>
 #include <esp_wifi.h>
 #include <cstdio>
 #include <cstring>
@@ -17,9 +19,8 @@ namespace krax {
 namespace {
 
 constexpr const char* kApSsid = "KraxFW-Setup";
-constexpr const char* kApPass = "krax1234";
+constexpr const char* kPortalHost = "192.168.4.1";
 constexpr const char* kPortalUrl = "http://192.168.4.1";
-constexpr const char* kWifiQrPayload = "WIFI:T:WPA;S:KraxFW-Setup;P:krax1234;;";
 constexpr const char* kDuckyDir = "/ducky";
 constexpr uint16_t kDnsPort = 53;
 constexpr uint16_t kHttpPort = 80;
@@ -36,13 +37,48 @@ constexpr int16_t kQrMinQuietPx = 4;
 constexpr int16_t kInfoX = kQrBoxX + kQrBoxSize + 10; // 112
 constexpr int16_t kInfoW = ui::Layout::kW - kInfoX - 12;
 
-
-
-// Heavy network servers kept out of WebPortalModule's 4 KB arena
+// Heavy network servers kept out of WebPortalModule's 4 KB arena.
+// WebServer callbacks are C-style void(*)() pointers requiring module-scope state.
 WebServer* s_server = nullptr;
 DNSServer* s_dns = nullptr;
 AppContext* s_ctx = nullptr;
 bool s_fsReady = false;
+char s_apPass[10]{};
+char s_wifiQrPayload[64]{};
+
+void generateApPassword() {
+    static constexpr char kAlphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    constexpr size_t kLen = 8;
+    constexpr size_t kAlphaLen = sizeof(kAlphabet) - 1;
+    for (size_t i = 0; i < kLen; ++i) {
+        s_apPass[i] = kAlphabet[esp_random() % kAlphaLen];
+    }
+    s_apPass[kLen] = '\0';
+    snprintf(s_wifiQrPayload, sizeof(s_wifiQrPayload), "WIFI:T:WPA;S:%s;P:%s;;", kApSsid, s_apPass);
+}
+
+bool isSameOriginPost() {
+    if (!s_server) return false;
+    if (s_server->hasHeader("Origin")) {
+        const String origin = s_server->header("Origin");
+        if (origin.length() > 0 && origin != kPortalUrl && origin != "http://192.168.4.1:80") {
+            return false;
+        }
+    }
+    if (s_server->hasHeader("Referer")) {
+        const String ref = s_server->header("Referer");
+        if (ref.length() > 0 && !ref.startsWith(kPortalUrl)) {
+            return false;
+        }
+    }
+    if (s_server->hasHeader("Host")) {
+        const String host = s_server->header("Host");
+        if (host.length() > 0 && host != kPortalHost && host != "192.168.4.1:80") {
+            return false;
+        }
+    }
+    return true;
+}
 
 // Gzip-compressed (level 9) portal HTML (7512 B -> 2849 B)
 const uint8_t kPortalHtmlGz[] PROGMEM = {
@@ -227,35 +263,7 @@ const uint8_t kPortalHtmlGz[] PROGMEM = {
     0x00,
 };
 
-void jsonEscape(const char* in, char* out, size_t maxLen) {
-    if (!out || maxLen == 0) return;
-    size_t pos = 0;
-    if (in) {
-        for (size_t i = 0; in[i] != '\0' && pos + 2 < maxLen; ++i) {
-            const unsigned char c = static_cast<unsigned char>(in[i]);
-            if (c == '"' || c == '\\') {
-                if (pos + 3 >= maxLen) break;
-                out[pos++] = '\\';
-                out[pos++] = static_cast<char>(c);
-            } else if (c == '\n') {
-                if (pos + 3 >= maxLen) break;
-                out[pos++] = '\\';
-                out[pos++] = 'n';
-            } else if (c == '\r') {
-                if (pos + 3 >= maxLen) break;
-                out[pos++] = '\\';
-                out[pos++] = 'r';
-            } else if (c == '\t') {
-                if (pos + 3 >= maxLen) break;
-                out[pos++] = '\\';
-                out[pos++] = 't';
-            } else if (c >= 0x20) {
-                out[pos++] = static_cast<char>(c);
-            }
-        }
-    }
-    out[pos] = '\0';
-}
+using json_mini::jsonEscape;
 
 bool endsWithTxt(const char* name) {
     const size_t len = strlen(name);
@@ -386,6 +394,10 @@ bool isAllHex(const String& s) {
 
 void handleWifiAdd() {
     if (!s_server || !s_ctx) return;
+    if (!isSameOriginPost()) {
+        s_server->send(403, "application/json", "{\"ok\":false,\"error\":\"Forbidden origin\"}");
+        return;
+    }
     const String ssid = s_server->arg("ssid");
     const String pass = s_server->arg("pass");
     const size_t ssidLen = ssid.length();
@@ -418,6 +430,10 @@ void handleWifiAdd() {
 
 void handleWifiDel() {
     if (!s_server || !s_ctx) return;
+    if (!isSameOriginPost()) {
+        s_server->send(403, "application/json", "{\"ok\":false,\"error\":\"Forbidden origin\"}");
+        return;
+    }
     const String ssid = s_server->arg("ssid");
     if (ssid.isEmpty()) {
         sendJsonResult(false, "SSID required");
@@ -492,6 +508,10 @@ void handleDuckyGet() {
 
 void handleDuckySave() {
     if (!s_server) return;
+    if (!isSameOriginPost()) {
+        s_server->send(403, "application/json", "{\"ok\":false,\"error\":\"Forbidden origin\"}");
+        return;
+    }
     if (!s_fsReady) {
         sendJsonResult(false, "FS unavailable");
         return;
@@ -503,12 +523,14 @@ void handleDuckySave() {
         return;
     }
 
-    if (s_server->hasHeader("Content-Length")) {
-        const long cl = s_server->header("Content-Length").toInt();
-        if (cl > static_cast<long>(kMaxDuckyFileSize + 256u)) {
-            sendJsonResult(false, "Payload too large (max 8KB)");
-            return;
-        }
+    if (!s_server->hasHeader("Content-Length")) {
+        sendJsonResult(false, "Content-Length required");
+        return;
+    }
+    const long cl = s_server->header("Content-Length").toInt();
+    if (cl < 0 || cl > static_cast<long>(kMaxDuckyFileSize + 256u)) {
+        sendJsonResult(false, "Payload too large (max 8KB)");
+        return;
     }
 
     const String body = s_server->arg("body");
@@ -531,6 +553,10 @@ void handleDuckySave() {
 
 void handleDuckyDel() {
     if (!s_server) return;
+    if (!isSameOriginPost()) {
+        s_server->send(403, "application/json", "{\"ok\":false,\"error\":\"Forbidden origin\"}");
+        return;
+    }
     if (!s_fsReady) {
         sendJsonResult(false, "FS unavailable");
         return;
@@ -554,7 +580,7 @@ void handleDuckyDel() {
 } // namespace
 
 void WebPortalModule::regenerateQr() {
-    const char* data = (qrMode_ == QrMode::Wifi) ? kWifiQrPayload : kPortalUrl;
+    const char* data = (qrMode_ == QrMode::Wifi) ? s_wifiQrPayload : kPortalUrl;
     for (uint8_t ver = 1; ver <= kMaxQrVersion; ++ver) {
         if (lgfx_qrcode_getBufferSize(ver) > kQrBufSize) break;
         memset(qrBuf_, 0, sizeof(qrBuf_));
@@ -595,9 +621,10 @@ void WebPortalModule::onEnter(AppContext& ctx) {
     const IPAddress apIp(192, 168, 4, 1);
     const IPAddress subnet(255, 255, 255, 0);
 
+    generateApPassword();
     const bool modeOk = WiFi.mode(WIFI_AP);
     const bool cfgOk = modeOk && WiFi.softAPConfig(apIp, apIp, subnet);
-    apActive_ = cfgOk && WiFi.softAP(kApSsid, kApPass, 1, 0, 4);
+    apActive_ = cfgOk && WiFi.softAP(kApSsid, s_apPass, 1, 0, 4);
 
     if (apActive_) {
         if (!s_dns) s_dns = new DNSServer();
@@ -618,8 +645,8 @@ void WebPortalModule::onEnter(AppContext& ctx) {
             s_server->on("/api/ducky/save", HTTP_POST, handleDuckySave);
             s_server->on("/api/ducky/del", HTTP_POST, handleDuckyDel);
             s_server->onNotFound(handleNotFound);
-            static const char* kCollectHeaders[] = {"Content-Length"};
-            s_server->collectHeaders(kCollectHeaders, 1);
+            static const char* kCollectHeaders[] = {"Content-Length", "Origin", "Referer", "Host"};
+            s_server->collectHeaders(kCollectHeaders, 4);
             s_server->begin();
         }
     } else {
@@ -700,7 +727,7 @@ void WebPortalModule::onRender(AppContext& ctx, ui::BandPainter& p) {
                          static_cast<int16_t>(kInfoW - 28), t.textPrimary, ui::FontRole::Mono);
 
     p.drawTextMidLeft("Pass", kInfoX, static_cast<int16_t>(topY + 45), t.textDim, ui::FontRole::Micro);
-    p.drawTextEllipsized(kApPass, static_cast<int16_t>(kInfoX + 28), static_cast<int16_t>(topY + 45),
+    p.drawTextEllipsized(s_apPass, static_cast<int16_t>(kInfoX + 28), static_cast<int16_t>(topY + 45),
                          static_cast<int16_t>(kInfoW - 28), t.accentBright, ui::FontRole::Mono);
 
     p.drawTextMidLeft("URL", kInfoX, static_cast<int16_t>(topY + 61), t.textDim, ui::FontRole::Micro);

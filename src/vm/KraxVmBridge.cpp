@@ -47,15 +47,22 @@ ui::FontRole parseFontRole(const KraxVm& vm, const Value& v) {
     return static_cast<ui::FontRole>(idx);
 }
 
-bool looksLikeFontRoleToken(const KraxVm& vm, const Value& v) {
-    if (v.type != Value::StrRef) return false;
-    const char* s = vm.resolveStr(v);
-    return strcasecmp(s, "micro") == 0 || strcasecmp(s, "xs") == 0 ||
-           strcasecmp(s, "sm") == 0 || strcasecmp(s, "body") == 0 ||
-           strcasecmp(s, "md") == 0 || strcasecmp(s, "title") == 0 ||
-           strcasecmp(s, "mono") == 0 || strcasecmp(s, "lg") == 0 ||
-           strcasecmp(s, "heading") == 0 || strcasecmp(s, "xl") == 0 ||
-           strcasecmp(s, "hero") == 0;
+bool looksLikeFontRoleToken(const KraxVm&, const Value&) = delete;
+
+size_t utf8ByteOffset(const char* s, int32_t codepointIdx) {
+    if (!s || codepointIdx <= 0) return 0;
+    size_t pos = 0;
+    int32_t cp = 0;
+    while (s[pos] != '\0' && cp < codepointIdx) {
+        const uint8_t b = static_cast<uint8_t>(s[pos]);
+        if ((b & 0x80u) == 0) pos += 1;
+        else if ((b & 0xE0u) == 0xC0u) pos += (s[pos + 1] ? 2 : 1);
+        else if ((b & 0xF0u) == 0xE0u) pos += (s[pos + 1] && s[pos + 2] ? 3 : 1);
+        else if ((b & 0xF8u) == 0xF0u) pos += (s[pos + 1] && s[pos + 2] && s[pos + 3] ? 4 : 1);
+        else pos += 1;
+        ++cp;
+    }
+    return pos;
 }
 
 uint8_t parseAlign(const KraxVm& vm, const Value& v) {
@@ -629,13 +636,9 @@ Value KraxVm::dispatchSyscall(ui::UiHost& host, uint16_t sysId, const Value* arg
             cmd.textOff = off;
             cmd.x = static_cast<int16_t>(asInt(arg(1)));
             cmd.y = static_cast<int16_t>(asInt(arg(2)));
-            // Support both docs order (size?, color?, align?) and legacy order (color?, role?, align?)
-            const bool arg3IsRole =
-                (argc >= 4 && looksLikeFontRoleToken(*this, arg(3))) ||
-                (argc >= 5 && arg(3).type == Value::Int && asInt(arg(3)) >= 0 && asInt(arg(3)) <= 5 &&
-                 !looksLikeFontRoleToken(*this, arg(4)));
-            const Value roleVal = arg3IsRole ? arg(3) : (argc >= 5 ? arg(4) : Value::nil());
-            const Value colVal  = arg3IsRole ? (argc >= 5 ? arg(4) : Value::nil()) : (argc >= 4 ? arg(3) : Value::nil());
+            // Canonical signature: gfx.text(str, x, y, size?, color?, align?)
+            const Value roleVal = argc >= 4 ? arg(3) : Value::nil();
+            const Value colVal  = argc >= 5 ? arg(4) : Value::nil();
             const bool hasColor = colVal.type != Value::Nil;
             cmd.color = hasColor ? resolveColor565(host, *this, colVal) : 0;
             const uint8_t role = static_cast<uint8_t>(roleVal.type != Value::Nil ? parseFontRole(*this, roleVal) : ui::FontRole::Body);
@@ -653,8 +656,10 @@ Value KraxVm::dispatchSyscall(ui::UiHost& host, uint16_t sysId, const Value* arg
             cmd.h = static_cast<int16_t>(asInt(arg(3)));
             cmd.p1 = static_cast<int16_t>(asInt(arg(4)));
             const bool hasCol = argc >= 6 && arg(5).type != Value::Nil;
+            const bool hasBg  = argc >= 7 && arg(6).type != Value::Nil;
             cmd.color = hasCol ? resolveColor565(host, *this, arg(5)) : 0;
-            cmd.flags = hasCol ? 0u : 0x80u;
+            cmd.bgColor = hasBg ? resolveColor565(host, *this, arg(6)) : 0;
+            cmd.flags = static_cast<uint8_t>((hasCol ? 0u : 0x80u) | (hasBg ? 0x40u : 0u));
             dl_.push(cmd);
             return Value::nil();
         }
@@ -667,6 +672,11 @@ Value KraxVm::dispatchSyscall(ui::UiHost& host, uint16_t sysId, const Value* arg
             cmd.x = static_cast<int16_t>(argc >= 2 ? asInt(arg(1)) : 6);
             cmd.y = static_cast<int16_t>(argc >= 3 ? asInt(arg(2)) : 5);
             cmd.w = static_cast<int16_t>(argc >= 4 ? asInt(arg(3)) : 96);
+            const bool hasDark  = argc >= 5 && arg(4).type != Value::Nil;
+            const bool hasLight = argc >= 6 && arg(5).type != Value::Nil;
+            cmd.color = hasDark ? resolveColor565(host, *this, arg(4)) : 0;
+            cmd.bgColor = hasLight ? resolveColor565(host, *this, arg(5)) : 0;
+            cmd.flags = static_cast<uint8_t>((hasDark ? 0x02u : 0u) | (hasLight ? 0x01u : 0u));
             dl_.push(cmd);
             return Value::boolean(dl_.qrValid);
         }
@@ -900,15 +910,11 @@ Value KraxVm::dispatchSyscall(ui::UiHost& host, uint16_t sysId, const Value* arg
         // IR TX (0x002A..0x002C)
         // ---------------------------------------------------------------------
         case KbcSys::IrNec:
-        case KbcSys::IrSamsung:
-        case KbcSys::IrSony: {
+        case KbcSys::IrSamsung: {
             if (!hw_.irTx.isReady() && !hw_.irTx.begin(BoardPins::kIrTx)) {
                 return Value::boolean(false);
             }
-            ir::Protocol proto = ir::Protocol::Nec;
-            if (sysId == KbcSys::IrSamsung) proto = ir::Protocol::Samsung;
-            else if (sysId == KbcSys::IrSony) proto = ir::Protocol::Sony;
-
+            const ir::Protocol proto = (sysId == KbcSys::IrSamsung) ? ir::Protocol::Samsung : ir::Protocol::Nec;
             const ir::Code code{
                 proto,
                 static_cast<uint16_t>(asInt(arg(0))),
@@ -916,6 +922,27 @@ Value KraxVm::dispatchSyscall(ui::UiHost& host, uint16_t sysId, const Value* arg
             };
             const uint8_t frames = argc >= 3 ? static_cast<uint8_t>(asInt(arg(2))) : 1;
             return Value::boolean(hw_.irTx.send(code, frames, false));
+        }
+        case KbcSys::IrSony: {
+            if (!hw_.irTx.isReady() && !hw_.irTx.begin(BoardPins::kIrTx)) {
+                return Value::boolean(false);
+            }
+            const uint32_t data = static_cast<uint32_t>(asInt(arg(0)));
+            const int32_t bits = argc >= 2 ? asInt(arg(1)) : 12;
+            ir::Protocol proto = ir::Protocol::Sony;
+            uint16_t addrMask = 0x1Fu;
+            if (bits == 15) {
+                proto = ir::Protocol::Sony15;
+                addrMask = 0xFFu;
+            } else if (bits != 12) {
+                return Value::boolean(false);
+            }
+            const ir::Code code{
+                proto,
+                static_cast<uint16_t>((data >> 7) & addrMask),
+                static_cast<uint8_t>(data & 0x7Fu),
+            };
+            return Value::boolean(hw_.irTx.send(code, 1, false));
         }
 
         // ---------------------------------------------------------------------
@@ -1057,16 +1084,17 @@ Value KraxVm::dispatchSyscall(ui::UiHost& host, uint16_t sysId, const Value* arg
         case KbcSys::StrSub: {
             const char* s = resolveStr(arg(0));
             const size_t slen = strlen(s);
-            int32_t start = argc >= 2 ? asInt(arg(1)) : 0;
-            if (start < 0) start = 0;
-            if (static_cast<size_t>(start) >= slen) return allocDynStr("", 0);
-            const size_t avail = slen - static_cast<size_t>(start);
-            size_t take = avail;
-            if (argc >= 3) {
-                const int32_t req = asInt(arg(2));
-                take = req <= 0 ? 0 : (static_cast<size_t>(req) < avail ? static_cast<size_t>(req) : avail);
+            int32_t startCp = argc >= 2 ? asInt(arg(1)) : 0;
+            if (startCp < 0) startCp = 0;
+            const size_t startByte = utf8ByteOffset(s, startCp);
+            if (startByte >= slen) return allocDynStr("", 0);
+            if (argc < 3) {
+                return allocDynStr(s + startByte, slen - startByte);
             }
-            return allocDynStr(s + start, take);
+            const int32_t reqCp = asInt(arg(2));
+            if (reqCp <= 0) return allocDynStr("", 0);
+            const size_t takeBytes = utf8ByteOffset(s + startByte, reqCp);
+            return allocDynStr(s + startByte, takeBytes);
         }
         case KbcSys::StrNum: {
             const Value v = arg(0);
@@ -1136,8 +1164,21 @@ Value KraxVm::dispatchSyscall(ui::UiHost& host, uint16_t sysId, const Value* arg
         }
         case KbcSys::I2cRead: {
             if (!ensureGroveI2c(hw_)) return Value::integer(-1);
-            const auto res = hw_.groveBus.readReg8(static_cast<uint8_t>(asInt(arg(0))),
-                                                   static_cast<uint8_t>(asInt(arg(1))));
+            const uint8_t addr = static_cast<uint8_t>(asInt(arg(0)));
+            const uint8_t reg  = static_cast<uint8_t>(asInt(arg(1)));
+            if (argc >= 3 && asInt(arg(2)) > 1) {
+                int32_t req = asInt(arg(2));
+                if (req > static_cast<int32_t>(kMaxArrayLen)) req = static_cast<int32_t>(kMaxArrayLen);
+                uint8_t buf[kMaxArrayLen]{};
+                const size_t got = hw_.groveBus.readRegs(addr, reg, buf, static_cast<size_t>(req));
+                if (got == 0) return Value::nil();
+                const Value arrVal = allocArray(static_cast<uint8_t>(got));
+                if (VmArray* arr = getArray(arrVal)) {
+                    for (size_t i = 0; i < got; ++i) arr->items[i] = Value::integer(buf[i]);
+                }
+                return arrVal;
+            }
+            const auto res = hw_.groveBus.readReg8(addr, reg);
             return Value::integer(res.ok() ? res.value : -1);
         }
         case KbcSys::I2cWrite: {
