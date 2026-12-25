@@ -19,6 +19,9 @@
 #include "wifi/WebPortalModule.hpp"
 #include "wifi/WifiApModule.hpp"
 #include "wifi/WifiChannelModule.hpp"
+#include "wifi/WifiDeauthModule.hpp"
+#include "wifi/WifiProbeModule.hpp"
+#include "wifi/WifiLabPortalModule.hpp"
 #include "wifi/WifiInfoModule.hpp"
 #include "wifi/WifiLanModule.hpp"
 #include "wifi/WifiRssiModule.hpp"
@@ -66,6 +69,12 @@ static const ModuleEntry kEntries[] = {
      [](void* a) { return makeInArena<WifiInfoModule>(a); }},
     {{"wifi.ap", "AP Spoofer", "SPOOF", Category::WiFi, ModuleIcon::Portal, false},
      [](void* a) { return makeScreenInArena<WifiApModule>(a); }},
+    {{"wifi.deauth", "Deauth Lab", "OWN NET", Category::WiFi, ModuleIcon::Waveform, false},
+     [](void* a) { return makeScreenInArena<WifiDeauthModule>(a); }},
+    {{"wifi.probe", "Probe Sniffer", "PASSIVE", Category::WiFi, ModuleIcon::Radar, false},
+     [](void* a) { return makeScreenInArena<WifiProbeModule>(a); }},
+    {{"wifi.labportal", "Lab Portal", "OWN NET", Category::WiFi, ModuleIcon::Portal, false},
+     [](void* a) { return makeScreenInArena<WifiLabPortalModule>(a); }},
 
     // BLE Suite (4 tools)
     {{"ble.scan", "Scanner", "SMART", Category::Ble, ModuleIcon::Ble, false},

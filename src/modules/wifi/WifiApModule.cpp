@@ -123,17 +123,14 @@ bool WifiApModule::toggleRun(ui::UiHost& host) {
     auto& svc = host.services().wifiSpoof;
     if (running_) {
         svc.stop(host.services().net.isOnlineMode());
-        host.services().net.suspendAutoConnect(false);
         running_ = false;
         mode_ = Mode::Config;
         host.toast("Broadcast stopped", ToastTone::Info);
         host.invalidate(Dirty::All);
         return false;
     }
-    host.services().net.suspendAutoConnect(true);
-    if (!svc.start(baseName_, count_, channel_)) {
-        host.services().net.suspendAutoConnect(false);
-        host.toast("WiFi start failed", ToastTone::Err);
+    if (!svc.start(host.services().net, baseName_, count_, channel_)) {
+        host.toast("WiFi busy or start failed", ToastTone::Err);
         host.invalidate(Dirty::Footer);
         return false;
     }
@@ -160,7 +157,6 @@ void WifiApModule::onMount(ui::UiHost& host) {
 
 void WifiApModule::onUnmount(ui::UiHost& host) {
     host.services().wifiSpoof.stop(host.services().net.isOnlineMode());
-    if (running_) host.services().net.suspendAutoConnect(false);
     running_ = false;
     mode_ = Mode::Config;
 }

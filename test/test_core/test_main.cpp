@@ -13,6 +13,9 @@
 #include "core/RemoteModel.hpp"
 #include "core/HackShow.hpp"
 #include "core/JsonMini.hpp"
+#include "core/WifiDeauthFrame.hpp"
+#include "core/ProbeRequestParser.hpp"
+#include "core/ProbeTable.hpp"
 #include "vm/KbcFormat.hpp"
 #include <cassert>
 #include <cstring>
@@ -21,6 +24,58 @@
 #include <cstdio>
 
 using namespace krax;
+
+static void testWifiDeauthFrame() {
+    const uint8_t bssid[6] = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
+    const uint8_t client[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    uint8_t frame[26]{};
+    assert(wifi::buildDeauth(frame, sizeof(frame), bssid, client, 0x123, 7) == 26);
+    assert(frame[0] == 0xC0 && frame[1] == 0);
+    assert(memcmp(frame + 4, client, 6) == 0);
+    assert(memcmp(frame + 10, bssid, 6) == 0);
+    assert(memcmp(frame + 16, bssid, 6) == 0);
+    assert(frame[22] == 0x30 && frame[23] == 0x23);
+    assert(frame[24] == 7 && frame[25] == 0);
+    assert(wifi::buildDeauth(frame, 25, bssid, client, 0, 7) == 0);
+}
+
+static void testProbeSniffer() {
+    uint8_t frame[64]{};
+    frame[0] = 0x40; frame[1] = 0x00;
+    for (uint8_t i = 0; i < 6; ++i) frame[10 + i] = static_cast<uint8_t>(0x10 + i);
+    // SSID tag + "Lab"
+    frame[24] = 0; frame[25] = 3;
+    frame[26] = 'L'; frame[27] = 'a'; frame[28] = 'b';
+    probe::Frame out{};
+    assert(probe::parseProbeRequest(frame, 29, -60, out));
+    assert(out.hasSsid && strcmp(out.ssid, "Lab") == 0);
+    assert(out.mac[0] == 0x10 && out.rssi == -60);
+
+    // Truncated SSID must be rejected, non-probe frame ignored.
+    assert(!probe::parseProbeRequest(frame, 27, -60, out));
+    frame[0] = 0x80;
+    assert(!probe::parseProbeRequest(frame, 29, -60, out));
+    frame[0] = 0x40;
+    assert(!probe::parseProbeRequest(frame, 20, -60, out));
+
+    probe::ProbeTable table;
+    table.clear();
+    assert(table.add(out, 100));
+    assert(table.count() == 1 && table.dropped() == 0);
+    // Same MAC, second SSID and repeated packet aggregate into one device.
+    out.ssid[0] = 'O'; out.ssid[1] = 'f'; out.ssid[2] = 'f'; out.ssid[3] = '\0';
+    assert(table.add(out, 200));
+    assert(table.count() == 1);
+    const auto* d = table.at(0);
+    assert(d && d->packets == 2 && d->ssidCount == 2);
+    // Bounded capacity: 17th MAC is dropped, never overflows.
+    for (uint8_t i = 0; i < 20; ++i) {
+        out.mac[0] = static_cast<uint8_t>(0x20 + i);
+        table.add(out, 300 + i);
+    }
+    assert(table.count() == probe::ProbeTable::kMaxDevices);
+    assert(table.dropped() == 3);
+}
 
 static void testRingBuffer() {
     RingBuffer<uint16_t, 4> rb; // usable capacity = 3
@@ -798,6 +853,8 @@ static void testKbcFormat() {
 }
 
 int main() {
+    testWifiDeauthFrame();
+    testProbeSniffer();
     testSignalMap();
     testDeviceFinderCore();
     testHackShow();

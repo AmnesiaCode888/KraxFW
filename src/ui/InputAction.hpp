@@ -40,6 +40,7 @@ struct InputAction {
     constexpr bool isBack() const { return pressed && !repeat && kind == ActionKind::Back; }
     constexpr bool isAction() const { return pressed && kind == ActionKind::Action; }
     constexpr bool isShortcut() const { return pressed && !repeat && kind == ActionKind::Shortcut; }
+    constexpr bool isDelete() const { return pressed && kind == ActionKind::Delete; }
 
     static constexpr InputAction fromKeyEvent(const KeyEvent& ev, bool allowLegendNav = true) {
         InputAction a{};

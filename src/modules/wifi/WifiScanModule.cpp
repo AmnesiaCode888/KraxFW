@@ -95,6 +95,20 @@ void WifiScanModule::launchFinder(AppContext& ctx) const {
     ctx.openModule("wifi.finder");
 }
 
+void WifiScanModule::launchDeauth(AppContext& ctx) const {
+    if (!list_.count) return;
+    const auto& net = items_[list_.selected];
+    auto& t = FinderBridge::pending();
+    t = FinderTarget{};
+    t.valid = true;
+    t.source = FinderSource::WifiAttack;
+    memcpy(t.mac, net.bssid, 6);
+    t.channel = net.channel;
+    t.initialRssi = net.rssi;
+    snprintf(t.name, sizeof(t.name), "%s", net.ssid[0] ? net.ssid : "Hidden AP");
+    ctx.openModule("wifi.deauth");
+}
+
 void WifiScanModule::launchConnect(AppContext& ctx) const {
     if (!list_.count) return;
     const auto& net = items_[list_.selected];
@@ -133,6 +147,9 @@ ModuleResult WifiScanModule::onInput(AppContext& ctx, const KeyEvent& ev) {
     } else if (ev.type == KeyEventType::Press && ev.code == KeyCode::Char &&
                (ev.ch == 'c' || ev.ch == 'C') && list_.count) {
         launchConnect(ctx);
+    } else if (ev.type == KeyEventType::Press && ev.code == KeyCode::Char &&
+               (ev.ch == 'd' || ev.ch == 'D') && list_.count) {
+        launchDeauth(ctx);
     } else if (ev.type == KeyEventType::Press && ev.isSelect() && list_.count) {
         detail_ = !detail_;
         ctx.requestDirty(Dirty::All);
@@ -218,9 +235,9 @@ void WifiScanModule::onRender(AppContext& ctx, ui::BandPainter& p) {
 
 const ui::KeyHint* WifiScanModule::footerHints(size_t& count) const {
     if (busy_ || !list_.count) return emptyHints(count);
-    static constexpr ui::KeyHint details[] = {{"F", "Find"}, {"C", "Join"}, {"Esc", "List"}};
+    static constexpr ui::KeyHint details[] = {{"F", "Find"}, {"D", "Deauth"}, {"C", "Join"}, {"Esc", "List"}};
     static constexpr ui::KeyHint rows[] = {{"Ent", "Info"}, {"Tab", "Scan"}, {"Esc", "Back"}};
-    count = 3;
+    count = detail_ ? 4 : 3;
     return detail_ ? details : rows;
 }
 

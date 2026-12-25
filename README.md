@@ -1,6 +1,6 @@
 # KraxFW — M5Stack Cardputer-Adv
 
-[![Release](https://img.shields.io/badge/release-v0.2-233df0?style=flat-square)](https://github.com/Kraxapp/KraxFW/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.2.2-233df0?style=flat-square)](https://github.com/Kraxapp/KraxFW/releases/latest)
 [![Platform](https://img.shields.io/badge/MCU-ESP32--S3FN8%20(8MB%20Flash)-222?style=flat-square)](https://docs.m5stack.com/en/core/Cardputer-Adv)
 [![KraxVM](https://img.shields.io/badge/lang-krax--lang-233df0?style=flat-square)](https://github.com/Kraxapp/krax-lang)
 [![Web Flasher](https://img.shields.io/badge/krax.app-Web%20Flasher%20%26%20Docs-22cc88?style=flat-square)](https://krax.app/flash)
@@ -14,10 +14,10 @@
 
 ---
 
-## Что нового в KraxFW `v0.2`
+## Что нового в KraxFW `v0.2.2`
 
 - **USB-first архитектура:** полностью убрана фоновая облачная синхронизация (`CloudService`, `CloudModule`, `AgentModule`, постоянный TLS/HTTP-поллинг) — прошивка не тратит RAM и батарею на сеть в фоне.
-- **Виртуальная машина `KraxVM` (`KBC1`):** компактные аддоны до **32 КБ** в `/addons/*.kbc`, 44 опкода `0x00..0x2B`, системные вызовы `0x0001..0x006D`, удержанный `DisplayList` (128 команд), QR-рендеринг, gas-лимит `12000` на кадр и выход удержанием `G0` / `Esc`. Исходный код языка и компилятора вынесен в сабмодуль [`lang/`](https://github.com/Kraxapp/krax-lang).
+- **Виртуальная машина `KraxVM` (`KBC1`):** компактные аддоны до **32 КБ** в `/addons/*.kbc`, 44 опкода `0x00..0x2B`, системные вызовы `0x0001..0x006D`, удержанный `DisplayList` (128 команд), QR-рендеринг, gas-лимит `48000` на хук, `permMask`-проверка прав, живой индикатор `VM%` и выход удержанием `G0` / `Esc`. Исходный код языка и компилятора вынесен в сабмодуль [`lang/`](https://github.com/Kraxapp/krax-lang).
 - **Реальный IMU `BMI270`:** ленивый I2C-драйвер (`0x69`) с официальным конфигом Bosch (328 Б), акселерометром ±4g, гироскопом ±2000 °/с и расчётом `pitch`/`roll`.
 - **Zero-button `USB-OTA`:** протокол USB-C CDC v2 (`JsonMini` + CRC32 + SHA-256 + `esp_ota_ops`) позволяет обновлять прошивку и заливать `.kbc`-аддоны прямо из браузера на `https://krax.app/app/devices` без зажатия `G0`.
 - **Фикс монтирования `LittleFS`:** общий хелпер `ensureLittleFsMounted()` в [LittleFsMount.hpp](src/core/LittleFsMount.hpp) использует реальную метку раздела `"littlefs"` из [partitions_8MB.csv](partitions_8MB.csv) с fallback на `"spiffs"` для стоковых таблиц разделов.
@@ -42,7 +42,7 @@
 4. После первой установки `v0.2` дальнейшие обновления прошивки и загрузка `.kbc`-аддонов работают **без кнопки `G0`** через **[https://krax.app/app/devices](https://krax.app/app/devices)**.
 
 ### Способ 2 — `esptool` из готового релиза
-Скачай 4 бинарника из [Releases v0.2](https://github.com/Kraxapp/KraxFW/releases/tag/v0.2):
+Скачай 4 бинарника из [Releases v0.2.2](https://github.com/Kraxapp/KraxFW/releases/tag/v0.2.2):
 
 ```bash
 esptool.py --chip esp32s3 --baud 460800 write_flash \

@@ -30,6 +30,7 @@ private:
     void collect(AppContext& ctx, int n) override;
     void launchFinder(AppContext& ctx) const;
     void launchConnect(AppContext& ctx) const;
+    void launchDeauth(AppContext& ctx) const;
 
     static constexpr int kMaxNets = 18;
     NetItem items_[kMaxNets]{};

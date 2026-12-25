@@ -11,6 +11,7 @@ enum class FinderSource : uint8_t {
     Ble = 0,
     WifiAp,
     WifiClient,
+    WifiAttack,
 };
 
 enum class ProximityZone : uint8_t {

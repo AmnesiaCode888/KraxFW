@@ -1,4 +1,5 @@
 #include "WifiSpoofService.hpp"
+#include "WifiRawRadio.hpp"
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_system.h>
@@ -33,6 +34,7 @@ std::atomic<bool> s_run{false};
 std::atomic<uint8_t> s_count{10};
 std::atomic<uint8_t> s_channel{1};
 std::atomic<uint32_t> s_txPackets{0};
+WifiRawRadio* s_radio = nullptr;
 char s_baseName[33] = "KraxAP";
 
 uint8_t s_beacon[128]{};
@@ -151,7 +153,7 @@ void beaconTaskLoop(void*) {
 
 } // namespace
 
-bool WifiSpoofService::start(const char* baseName, uint8_t count, uint8_t channel) {
+bool WifiSpoofService::start(NetService& net, const char* baseName, uint8_t count, uint8_t channel) {
     if (s_run.load(std::memory_order_acquire) || s_task.load(std::memory_order_acquire) != nullptr) return true;
 
     if (!s_doneSem) {
@@ -165,12 +167,12 @@ bool WifiSpoofService::start(const char* baseName, uint8_t count, uint8_t channe
     s_txPackets.store(0, std::memory_order_relaxed);
     randomizeMacPrefix();
 
-    if (!WiFi.mode(WIFI_STA)) return false;
-    WiFi.scanDelete();
-    WiFi.disconnect(false);
-    WiFi.setTxPower(WIFI_POWER_19_5dBm);
-    esp_wifi_set_ps(WIFI_PS_NONE);
-    esp_wifi_set_channel(s_channel.load(std::memory_order_relaxed), WIFI_SECOND_CHAN_NONE);
+    s_radio = new WifiRawRadio(net);
+    if (!s_radio || !s_radio->acquire(s_channel.load(std::memory_order_relaxed))) {
+        delete s_radio;
+        s_radio = nullptr;
+        return false;
+    }
 
     s_run.store(true, std::memory_order_release);
     TaskHandle_t handle = nullptr;
@@ -178,14 +180,15 @@ bool WifiSpoofService::start(const char* baseName, uint8_t count, uint8_t channe
                                 5, &handle, 1) != pdPASS) {
         s_run.store(false, std::memory_order_release);
         s_task.store(nullptr, std::memory_order_release);
-        WiFi.mode(WIFI_OFF);
+        delete s_radio;
+        s_radio = nullptr;
         return false;
     }
     s_task.store(handle, std::memory_order_release);
     return true;
 }
 
-void WifiSpoofService::stop(bool keepWifiOn) {
+void WifiSpoofService::stop(bool) {
     s_run.store(false, std::memory_order_release);
     if (s_task.load(std::memory_order_acquire) != nullptr) {
         if (s_doneSem) {
@@ -195,12 +198,8 @@ void WifiSpoofService::stop(bool keepWifiOn) {
             vTaskDelay(pdMS_TO_TICKS(5));
         }
     }
-    if (keepWifiOn) {
-        WiFi.mode(WIFI_STA);
-    } else {
-        WiFi.disconnect(false);
-        WiFi.mode(WIFI_OFF);
-    }
+    delete s_radio;
+    s_radio = nullptr;
 }
 
 bool WifiSpoofService::isRunning() const {

@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.2 — 2026-12-26
+
+### Безопасность и надёжность
+- **KraxVM `permMask` и паритет с эмулятором**: проверка прав перед каждым сисколлом (`"Perm denied"` / `"Bad syscall"`), итеративный GC `markLive()`, явная ошибка `"Str pool full"`, UTF-8 codepoint `str.sub`, канонический порядок аргументов `gfx.text`, цвета `gfx.bar`/`gfx.qr`, `ir.sony` под `SIRC12`/`SIRC15`, многобайтовый `i2c.read`.
+- **Телеметрия нагрузки Cardputer-Adv**: живой индикатор `CPU% KB` в статус-баре, карточка `CPU Load` в `System Info`, живой чип `VM XX%` в `Add-ons` и поля `cpu_pct`/`vm_load_pct` в USB `hello`.
+- **Защита `WebPortal` и `USB-C v2`**: случайный 8-символьный WPA2-пароль на сессию в AP-портале, проверка same-origin на `POST`, лимит `Content-Length`, обязательный `sha256` для `ota_begin`, обязательный `crc32` для `addon_commit`, строгая проверка base64 padding в `JsonMini`.
+- **Реорганизация и CI**: язык `krax-lang` вынесен в публичный сабмодуль `lang/` (`Kraxapp/krax-lang`), добавлены `AGENTS.md`, `[env:native]`, нативные C++ тесты `JsonMini`/`KbcFormat` и GitHub Actions CI.
+
+## v0.2.1 — 2026-12-25
+
+- Лимит газа `KraxVM` увеличен до `48 000` опкодов/хук, `DisplayList` расширен до `128` команд.
+- Добавлена поддержка USB-отладчика `KraxVM` (`debug` сессии и брейкпоинты).
+
 ## v0.2 — 2026-12-25
 
 ### Добавлено

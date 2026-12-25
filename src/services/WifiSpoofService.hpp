@@ -5,6 +5,8 @@
 
 namespace krax {
 
+class NetService;
+
 // Clean service facade encapsulating the multi-SSID 802.11 beacon spoofer task.
 // Screens never touch FreeRTOS tasks, raw beacon frames, or esp_wifi_* APIs directly.
 class WifiSpoofService {
@@ -13,7 +15,7 @@ public:
     static constexpr uint8_t kMaxChannel = 13;
     static constexpr size_t kMaxSsidLen = 32;
 
-    bool start(const char* baseName, uint8_t count, uint8_t channel);
+    bool start(NetService& net, const char* baseName, uint8_t count, uint8_t channel);
     void stop(bool keepWifiOn = false);
     bool isRunning() const;
 
