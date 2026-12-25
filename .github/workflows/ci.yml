@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check KbcFormat.hpp sync with krax-lang/isa.ts
+        run: node --experimental-strip-types lang/scripts/gen-kbc-format.mjs --out src/vm/KbcFormat.hpp --check
+
+      - name: Compile and run native core unit tests
+        run: |
+          g++ -std=gnu++17 -Wall -Wextra -Isrc \
+            src/core/DeviceClassifier.cpp \
+            test/test_core/test_main.cpp \
+            -o /tmp/test_core
+          /tmp/test_core
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build firmware (cardputer-adv)
+        run: pio run -e cardputer-adv

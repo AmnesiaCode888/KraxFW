@@ -12,7 +12,10 @@
 #include "core/WifiModel.hpp"
 #include "core/RemoteModel.hpp"
 #include "core/HackShow.hpp"
+#include "core/JsonMini.hpp"
+#include "vm/KbcFormat.hpp"
 #include <cassert>
+#include <cstring>
 #include <initializer_list>
 #include <cstdint>
 #include <cstdio>
@@ -714,6 +717,86 @@ static void testSignalMap() {
     }
 }
 
+static void testJsonMini() {
+    using namespace krax::json_mini;
+
+    // extractString + escape decoding
+    char buf[64]{};
+    assert(extractString("{\"cmd\":\"ota_begin\",\"msg\":\"hi\\n\\\"krax\\\"\"}", "cmd", buf, sizeof(buf)));
+    assert(strcmp(buf, "ota_begin") == 0);
+    assert(extractString("{\"msg\":\"hi\\n\\\"krax\\\"\"}", "msg", buf, sizeof(buf)));
+    assert(strcmp(buf, "hi\n\"krax\"") == 0);
+    assert(!extractString("{\"cmd\":123}", "cmd", buf, sizeof(buf)));
+
+    // jsonEscape
+    jsonEscape("a\"b\\c\nd\te", buf, sizeof(buf));
+    assert(strcmp(buf, "a\\\"b\\\\c\\nd\\te") == 0);
+
+    // extractOptionalPass
+    bool present = true;
+    assert(extractOptionalPass("{\"ssid\":\"net\"}", buf, sizeof(buf), present) && !present);
+    assert(extractOptionalPass("{\"pass\":null}", buf, sizeof(buf), present) && !present);
+    assert(extractOptionalPass("{\"pass\":\"secret\"}", buf, sizeof(buf), present) && present && strcmp(buf, "secret") == 0);
+    assert(!extractOptionalPass("{\"pass\":42}", buf, sizeof(buf), present));
+
+    // extractUInt (valid, negative, non-int, overflow)
+    size_t u = 0;
+    assert(extractUInt("{\"size\":12345}", "size", u) && u == 12345u);
+    assert(!extractUInt("{\"size\":-1}", "size", u));
+    assert(!extractUInt("{\"size\":12.5}", "size", u));
+    assert(!extractUInt("{\"size\":\"12\"}", "size", u));
+    assert(!extractUInt("{\"size\":999999999999999999999999999999}", "size", u));
+
+    // extractBool
+    assert(extractBool("{\"ok\":true}", "ok", false) == true);
+    assert(extractBool("{\"ok\":false}", "ok", true) == false);
+    assert(extractBool("{\"other\":1}", "ok", true) == true);
+
+    // decodeBase64 valid vectors
+    uint8_t out[16]{};
+    assert(decodeBase64("YWJj", out, sizeof(out)) == 3 && memcmp(out, "abc", 3) == 0);
+    assert(decodeBase64("aGVsbG8=", out, sizeof(out)) == 5 && memcmp(out, "hello", 5) == 0);
+    assert(decodeBase64("YQ==", out, sizeof(out)) == 1 && out[0] == 'a');
+
+    // decodeBase64 strict padding & malformed rejection
+    assert(decodeBase64("YQ=", out, sizeof(out)) == 0);
+    assert(decodeBase64("YQ===", out, sizeof(out)) == 0);
+    assert(decodeBase64("aGVsbG8==", out, sizeof(out)) == 0);
+    assert(decodeBase64("YWJj=", out, sizeof(out)) == 0);
+    assert(decodeBase64("YQ=A", out, sizeof(out)) == 0);
+    assert(decodeBase64("A", out, sizeof(out)) == 0);
+    assert(decodeBase64("YW*j", out, sizeof(out)) == 0);
+    assert(decodeBase64("YWJj", out, 2) == 0);
+
+    // IEEE 802.3 CRC-32 standard check vector ("123456789" -> 0xCBF43926)
+    const uint8_t vec[] = {'1','2','3','4','5','6','7','8','9'};
+    const uint32_t crc = crc32Update(0, vec, sizeof(vec));
+    assert(crc == 0xCBF43926u);
+    char hex[9]{};
+    crc32Hex(crc, hex);
+    assert(strcmp(hex, "cbf43926") == 0);
+    // Incremental CRC matches single pass
+    const uint32_t inc = crc32Update(crc32Update(0, vec, 4), vec + 4, 5);
+    assert(inc == crc);
+}
+
+static void testKbcFormat() {
+    using namespace krax::vm;
+    assert(kKbcMagic[0] == 'K' && kKbcMagic[1] == 'B' && kKbcMagic[2] == 'C' && kKbcMagic[3] == '1');
+    assert(kKbcVersion == 1);
+    assert(kKbcMaxFileSize == 32768u);
+    assert(requiredPermForSyscall(KbcSys::UiTheme) == KbcPerm::Ui);
+    assert(requiredPermForSyscall(KbcSys::StoreGet) == KbcPerm::Storage);
+    assert(requiredPermForSyscall(KbcSys::LedSet) == KbcPerm::Led);
+    assert(requiredPermForSyscall(KbcSys::AudioTone) == KbcPerm::Audio);
+    assert(requiredPermForSyscall(KbcSys::IrSony) == KbcPerm::Ir);
+    assert(requiredPermForSyscall(KbcSys::I2cRead) == KbcPerm::Bus);
+    assert(requiredPermForSyscall(KbcSys::WifiScan) == KbcPerm::Wifi);
+    assert(requiredPermForSyscall(KbcSys::BleAdv) == KbcPerm::Ble);
+    assert(requiredPermForSyscall(KbcSys::HidType) == KbcPerm::Hid);
+    assert(requiredPermForSyscall(0xFFFFu) == 0u);
+}
+
 int main() {
     testSignalMap();
     testDeviceFinderCore();
@@ -725,6 +808,8 @@ int main() {
     testRingBuffer();
     testPowerMath();
     testNavModel();
+    testJsonMini();
+    testKbcFormat();
     printf("ALL CORE TESTS PASSED\n");
     return 0;
 }
